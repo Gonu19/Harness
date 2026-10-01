@@ -676,6 +676,46 @@ async function verifyGitCommand() {
       got === want, `기대 ${want} / 실제 ${got}`);
   }
 
+  // --- 접두·래퍼·제어문·다른 셸 (D23) ----------------------------------------
+  //
+  // 조각의 첫 토큰만 보던 때는 아래 형태가 **전부** 커밋으로 안 보였다. 도구 계층은
+  // "우회 수단이 없다" 는 계층인데 `VAR=x git commit` 같은 흔한 형태가 지나갔다.
+  // 짝: 커밋이라는 **글자**만 있고 실행하지 않는 명령은 잡지 않는다.
+  const wrapped = [
+    ['bash', 'GIT_COMMITTER_DATE="2026-01-01" git commit -m "x"', true],   // 환경변수 대입이 앞에 붙는다
+    ['bash', 'env FOO=1 git commit -m "x"', true],                          // env 래퍼
+    ['bash', 'command git commit -m "x"', true],                            // command 래퍼
+    ['bash', 'time git commit -m "x"', true],                               // time 래퍼
+    ['bash', '! git commit -m "x"', true],                                  // 부정
+    ['bash', 'if true; then git commit -m "x"; fi', true],                  // 제어문 안
+    ['bash', '{ git commit -m "x"; }', true],                               // 중괄호 묶음
+    ['bash', 'bash -c "git commit -m x"', true],                            // 다른 셸에 문자열로
+    ['bash', 'eval "git commit -m x"', true],                               // eval 로
+    ['powershell', 'cmd /c git commit -m "x"', true],                       // PowerShell 에서 cmd 로
+    ['powershell', 'if ($true) { git commit -m "x" }', true],               // PowerShell 제어문 안
+    ['bash', 'echo "git commit -m x"', false],                              // 글자일 뿐이다
+    ['bash', 'grep -r "git commit" .', false],                              // 검색어일 뿐이다
+    ['bash', 'bash -c "echo hi"', false],                                   // 다른 셸이지만 커밋이 아니다
+    ['bash', 'bash -c "$CMD"', false],                                      // 값을 모른다 — 추측하지 않는다
+    ['bash', 'time ls', false],                                             // 래퍼 뒤가 커밋이 아니다
+    ['powershell', 'Write-Output "git commit"', false],                     // 글자일 뿐이다
+  ];
+  for (const [sh, cmd, want] of wrapped) {
+    const got = findCommitInvocation(cmd, sh) !== null;                     // 커밋으로 잡았나
+    record(G, `탐지(${sh}): ${cmd.slice(0, 44)}`, want ? 'block' : 'pass', got === want, `기대 ${want} / 실제 ${got}`);
+  }
+
+  // 서브셸 안의 `cd` 도 디렉터리 이동이다 — 놓치면 엉뚱한 저장소를 판정한다.
+  const sub = findCommitInvocation('(cd sub && git commit -m "웃음 :)")');    // 괄호로 묶은 형태
+  record(G, '(cd X && git commit) — cd 를 기억하고 닫는 괄호를 뗀다', 'pass',
+    sub !== null && sub.dirs.join() === 'sub' && msgOf(sub) === '웃음 :)',
+    `dirs=${JSON.stringify(sub?.dirs)} 메시지=${JSON.stringify(sub && msgOf(sub))}`);
+
+  // 접두가 붙어도 실행 파일 이름을 안다 — `guard-script-writes` 가 이걸 쓴다.
+  record(G, 'commandHeads — 접두·제어문·bash -c 안의 실행 파일을 안다', 'pass',
+    commandHeads('FOO=1 python a.py; if true; then python b.py; fi; bash -c "python c.py"')
+      .filter((h) => h === 'python').length === 3, '');
+
   // 여러 줄 메시지가 통째로 살아야 한다. 정규식 split 으로 하면 여기서 깨진다.
   const multi = findCommitInvocation('git commit -m "제목\n\n본문 규모: 크다"');
   record(G, '여러 줄 -m 메시지가 보존된다', 'pass',
@@ -1899,6 +1939,13 @@ function verifyStopCheck() {
     w('a.js', 'module.exports = 5;\n');
     const outsideSrc = stop('s1');
     record(S, 'source 선언 밖의 파일만 바뀌면 → 통과', 'pass', outsideSrc.code === 0, `exit=${outsideSrc.code}\n${outsideSrc.out.slice(0, 200)}`);
+    // 테스트는 구현 경로 밖에 있을 수 있다. 구현 경로만 보면 테스트만 고친 턴이
+    // 판정 없이 지나간다 — 판정 명령이 돌리는 것이 그 테스트인데도.
+    w('tests/a.test.js', 'test("a", () => {});\n');            // 선언한 `lib/` 밖의 테스트 파일
+    const testOnly = stop('s1');                               // 테스트만 바뀐 턴을 끝내 본다
+    record(S, 'source 선언 밖이어도 테스트가 바뀌면 → 막는다', 'block', testOnly.code === 2, `exit=${testOnly.code}`);
+    rmSync(join(root, 'tests'), { recursive: true, force: true });   // 다음 사례에 섞이지 않게 지운다
+
     w('lib/b.js', 'module.exports = 1;\n');
     const insideSrc = stop('s1');
     record(S, 'source 선언 안의 파일이 바뀌면 → 막는다', 'block', insideSrc.code === 2, `exit=${insideSrc.code}`);
@@ -1948,6 +1995,14 @@ function verifyBlockLog() {
     const once = runScript(join(REPO, 'scripts', 'gates-report.mjs'), [root], { env: { HARNESS_BLOCK_LOG: log } });
     record(L, '한 번씩이면 되풀이라 말하지 않는다', 'block',
       once.out.includes('2건') && !once.out.includes('되풀이 최대'), once.out.slice(-500));
+
+    // 비밀값 통과 표식 — 쓰인 곳이 보여야 한다. 표식은 막힌 에이전트가 가장 쉽게 고를 길이다.
+    record(L, '통과 표식이 없으면 말하지 않는다', 'block', !once.out.includes('비밀값 통과 표식'), once.out.slice(-300));
+    writeFileSync(join(root, 'README.md'), '예시 키 AKIAABCDEFGHIJKLMNOP  harness:allow-secret\n');   // 표식이 든 파일
+    spawnSync('git', ['-C', root, 'add', 'README.md'], { encoding: 'utf8', windowsHide: true });      // 추적되게 한다
+    const marked = runScript(join(REPO, 'scripts', 'gates-report.mjs'), [root], { env: { HARNESS_BLOCK_LOG: log } });
+    record(L, '통과 표식이 쓰인 파일을 보여 준다', 'pass',
+      marked.out.includes('비밀값 통과 표식') && marked.out.includes('README.md'), marked.out.slice(-400));
   } finally {
     rmSync(root, { recursive: true, force: true });
     rmSync(log, { force: true });

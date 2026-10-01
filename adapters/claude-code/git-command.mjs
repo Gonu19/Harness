@@ -397,12 +397,135 @@ function skipParens(src, start) {
  * 구별하지 못하면 커밋 메시지가 코드를 논할 때마다 엉뚱한 게이트가 켜진다.
  */
 export function commandHeads(command, shell = 'bash') {
-  return parseCommand(command, shell)
-    .map(({ tokens }) => {
-      const t = tokens.find((x) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(x));
-      return t ? t.replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase() : '';
-    })
-    .filter(Boolean);
+  // 조각마다 **진짜 명령**의 이름을 뽑는다 — 접두·래퍼·제어문은 `units` 가 이미 벗겼다.
+  return units(command, shell)
+    .map(({ tokens }) => (tokens[0] ? baseName(tokens[0]) : ''))   // 첫 토큰이 실행 파일이다
+    .filter(Boolean);                                              // 빈 조각은 버린다
+}
+
+// ---------------------------------------------------------------------------
+// 진짜 명령 찾기 (D23)
+//
+// 조각의 첫 토큰이 곧 실행 파일이라고 보면 아래 형태를 **전부 놓친다.** 실제로
+// 원격 코드에 넣어 확인한 누락이다 — 도구 계층은 "에이전트에게 우회 수단이 없다"
+// 는 계층인데, 흔한 형태(`GIT_COMMITTER_DATE=… git commit`)가 그냥 지나갔다.
+//
+//   VAR=x git commit            환경변수 대입이 앞에 붙는다
+//   env / command / time / !    래퍼·부정 뒤에 진짜 명령이 온다
+//   if …; then git commit; fi   제어문 예약어 뒤
+//   { git commit; } · (cd x && git commit)   묶음 안
+//   bash -c "git commit …"      다른 셸에 **문자열로** 넘긴다
+//   cmd /c git commit …         PowerShell 에서 cmd 로 넘긴다
+// ---------------------------------------------------------------------------
+
+/** 경로와 `.exe` 를 뗀 소문자 이름. `C:\Git\cmd\git.exe` → `git`. */
+const baseName = (t) => t.replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
+
+/** `VAR=값` 꼴인가 — 명령 앞에 붙는 환경변수 대입. */
+const isAssign = (t) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(t);
+
+/** 뒤에 오는 것이 진짜 명령인 래퍼. 자기 옵션(`-…`)과 대입은 같이 건너뛴다. */
+const WRAPPERS = new Set(['env', 'command', 'builtin', 'exec', 'time', 'nohup', 'nice', 'sudo']);
+
+/** 제어문 예약어·부정·묶음 여는 글자. 그 뒤에 명령이 온다. */
+const KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{', '(']);
+
+/** `-c <문자열>` 로 명령을 넘겨받는 셸 → 그 문자열을 읽을 문법. */
+const SUBSHELL = { bash: 'bash', sh: 'bash', zsh: 'bash', dash: 'bash', ksh: 'bash', powershell: 'powershell', pwsh: 'powershell' };
+
+/** 중첩을 따라 들어가는 깊이 한도. 그 너머는 읽지 않는다 — 무한히 파고들지 않게. */
+const MAX_DEPTH = 3;
+
+/**
+ * 조각 하나에서 **진짜 명령이 시작하는 자리부터**의 토큰을 돌려준다.
+ * 앞의 대입·래퍼·예약어·여는 괄호를 벗긴다.
+ *
+ * @param {boolean} inSubshell  앞선 조각에서 `(` 로 연 서브셸이 아직 안 닫혔나
+ * @returns {{tokens: string[], closed: boolean}}  `closed` — 이 조각에서 그 서브셸을 닫았나
+ */
+function realTokens(tokens, shell, inSubshell = false) {
+  let toks = tokens;            // 괄호를 떼면 새 배열로 바뀐다
+  let i = 0;                    // 지금 보고 있는 자리
+  let afterKeyword = false;     // 바로 앞이 예약어였나 (PowerShell `if (조건)` 을 건너뛰는 데 쓴다)
+
+  while (i < toks.length) {
+    // 여는 괄호가 단어에 붙어 있으면 뗀다 — `(cd` 는 `cd` 다.
+    const bare = toks[i].replace(/^[({]+/, '');                                   // 앞의 `(`·`{` 를 뗀 단어
+    if (bare === '') { i += 1; afterKeyword = true; continue; }                   // 괄호뿐이면 그 토큰을 넘긴다
+    if (bare !== toks[i]) toks = [...toks.slice(0, i), bare, ...toks.slice(i + 1)];   // 뗀 단어로 바꿔 넣는다
+
+    const t = toks[i];          // 이번에 보는 단어
+    const name = baseName(t);   // 그 단어의 실행 파일 이름
+
+    // 환경변수 대입 — 뒤에 명령이 온다.
+    if (isAssign(t)) { i += 1; continue; }
+
+    // 예약어·부정 — 뒤에 명령이 온다.
+    if (KEYWORDS.has(name)) { i += 1; afterKeyword = true; continue; }
+
+    // PowerShell `if (조건) { … }` 의 조건은 값을 모르는 괄호식이다 — 예약어 바로 뒤에서만 넘긴다.
+    if (shell === 'powershell' && afterKeyword && t.includes(UNRESOLVED)) { i += 1; continue; }
+    afterKeyword = false;       // 예약어 뒤가 아니게 됐다
+
+    // 래퍼 — 자기 옵션과 대입을 건너뛰면 진짜 명령이다.
+    if (WRAPPERS.has(name)) {
+      i += 1;                                                                     // 래퍼 자신을 넘긴다
+      while (i < toks.length && (toks[i].startsWith('-') || isAssign(toks[i]))) i += 1;   // `-i` · `VAR=x` 를 넘긴다
+      continue;
+    }
+
+    // `cmd /c <명령>` — 뒤의 토큰이 곧 명령이다.
+    if (name === 'cmd' && /^\/[cCkK]$/.test(toks.slice(i + 1).find((x) => !/^\/[dDsSqQ]$/.test(x)) ?? '')) {
+      i += 1;                                                                     // `cmd` 를 넘긴다
+      while (i < toks.length && /^\/[a-zA-Z]$/.test(toks[i])) i += 1;             // `/d /s /c` 를 넘긴다
+      continue;
+    }
+
+    break;                      // 여기가 진짜 명령이다
+  }
+
+  // 묶음을 닫는 `}` 는 인자가 아니다 — 남기면 경로 인자로 오인한다.
+  const real = toks.slice(i).filter((x) => x !== '}');
+
+  // 서브셸을 닫는 `)` 가 마지막 인자에 붙어 온다(`… -m "x")`). 짝 없는 것 하나만 뗀다.
+  const last = real[real.length - 1] ?? '';                                       // 마지막 인자
+  const unbalanced = last.split(')').length > last.split('(').length;              // 닫는 괄호가 더 많다
+  const closed = inSubshell && last.endsWith(')') && unbalanced;                   // 열린 서브셸 안일 때만 — 메시지의 `:)` 는 건드리지 않는다
+  if (closed) real[real.length - 1] = last.slice(0, -1);                           // 끝의 `)` 하나를 뗀다
+  return { tokens: real.filter((x) => x !== ''), closed };                         // 떼고 빈 토큰이 됐으면 버린다
+}
+
+/**
+ * 명령을 **실행 단위**로 편다. 조각마다 접두를 벗기고, 다른 셸에 문자열로 넘긴
+ * 명령(`bash -c "…"` · `eval "…"`)은 그 안을 다시 읽는다.
+ *
+ * 값을 모르는 문자열(`bash -c "$CMD"`)은 읽지 않는다 — 무엇을 돌릴지 알 수 없다.
+ *
+ * @returns {{tokens: string[], stdin: string|null}[]}
+ */
+function units(command, shell = 'bash', depth = 0) {
+  const out = [];
+  let open = 0;                                                   // 아직 안 닫힌 `(` 서브셸의 수
+  for (const seg of parseCommand(command, shell)) {
+    if (/^\(/.test(seg.tokens[0] ?? '')) open += 1;               // 이 조각이 서브셸을 연다
+    const { tokens, closed } = realTokens(seg.tokens, shell, open > 0);   // 접두를 벗긴 토큰
+    if (closed) open -= 1;                                        // 이 조각에서 서브셸이 닫혔다
+    if (tokens.length === 0) continue;                            // 접두뿐인 조각 (`fi` · `}` 따위)
+    const name = baseName(tokens[0]);                             // 실행 파일 이름
+
+    // 다른 셸에 문자열로 넘긴다 — `-c` · `-Command` 다음 토큰이 그 문자열이다.
+    const flag = SUBSHELL[name] ? tokens.findIndex((x, k) => k > 0 && /^-(c|[a-z]*c|command)$/i.test(x)) : -1;
+    const script = flag > 0 ? tokens[flag + 1] : (name === 'eval' ? tokens.slice(1).join(' ') : undefined);
+
+    // 값을 아는 문자열이고 깊이가 남았으면 그 안을 편다. 아니면 이 조각 그대로다.
+    const readable = script !== undefined && !script.includes(UNRESOLVED) && !/\$[\w{(]/.test(script);
+    if (readable && depth < MAX_DEPTH) {
+      out.push(...units(script, name === 'eval' ? shell : SUBSHELL[name], depth + 1));   // 안쪽 명령들
+    } else {
+      out.push({ tokens, stdin: seg.stdin });                     // 이 조각이 실행 단위다
+    }
+  }
+  return out;
 }
 
 /** `git` 다음의 전역 옵션을 건너뛰고 서브커맨드를 찾는다. */
@@ -432,12 +555,12 @@ function subcommandOf(tokens) {
 export function findCommitInvocation(command, shell = 'bash') {
   const dirs = [];   // 커밋 전에 거친 디렉터리 이동 — `cd X` · `git -C X`
   const adds = [];   // 커밋 전에 같은 명령에서 스테이징하는 경로 — `git add X`
-  for (const { tokens, stdin } of parseCommand(command, shell)) {
-    if (tokens.length === 0) continue;
-
-    const head = tokens[0].replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
-    if (CHDIR.has(head)) { dirs.push(chdirTarget(tokens)); continue; }
-    if (head !== 'git') continue;
+  // 실행 단위로 본다(D23) — 접두·래퍼·제어문을 벗기고 `bash -c "…"` 안까지 편 것이다.
+  // 조각의 첫 토큰만 보면 `VAR=x git commit` · `if …; then git commit` 을 놓친다.
+  for (const { tokens, stdin } of units(command, shell)) {
+    const head = baseName(tokens[0]);                                     // 이 단위의 실행 파일
+    if (CHDIR.has(head)) { dirs.push(chdirTarget(tokens)); continue; }    // 디렉터리 이동은 기억해 둔다
+    if (head !== 'git') continue;                                         // git 이 아니면 볼 것이 없다
 
     const { sub, rest } = subcommandOf(tokens);
     if (sub === 'add' || sub === 'stage') { adds.push(...addSpecs(rest)); continue; }

@@ -33,6 +33,7 @@ import { parseFeatures } from '../core/done.mjs';
 import { summarize } from '../core/blocklog.mjs';
 import { readOff, offPath } from '../core/off.mjs';
 import { loadGates } from '../core/gates.mjs';
+import { ALLOW_MARK } from '../core/secrets.mjs';
 import { readOpenLedger, readIteration, nextActivity } from '../core/cycle.mjs';
 
 const target = resolve(process.argv[2] ?? process.cwd());
@@ -485,6 +486,24 @@ if (!ledger.missing) {
 
 // --- 반복 지표 — 역시 보여 주기만 한다 -------------------------------------
 const iteration = readIteration(target);
+// --- 비밀값 통과 표식 — 쓰인 곳을 보여 준다 ----------------------------------
+//
+// `harness:allow-secret` 은 그 줄을 비밀값 게이트에서 빼는 표식이다(D18). 커밋에 남으니
+// 조용한 우회는 아니지만, **막힌 에이전트가 가장 쉽게 고를 길**이기도 하다. 어디에
+// 쓰였는지 한눈에 보여야 사람이 "이건 정말 예시 값인가" 를 볼 수 있다. 막지 않는다.
+{
+  // `-z` 로 받는다 — 기본 출력은 한글 경로를 따옴표와 8진수로 감싼다(`core/git.mjs` 의 같은 지뢰).
+  const marked = spawnSync('git', ['-C', target, 'grep', '-l', '-z', '-F', ALLOW_MARK],
+    { encoding: 'utf8', windowsHide: true });                                 // 표식이 든 추적 파일 목록
+  const files = marked.status === 0 ? marked.stdout.split('\0').filter(Boolean) : [];   // 없으면(종료 1) 빈 목록
+  if (marked.error || marked.status > 1) {
+    console.log(`\n비밀값 통과 표식  ✗ 찾지 못했다 — ${String(marked.error?.message || marked.stderr).trim()}`);   // 못 센 것과 없는 것은 다르다
+  } else if (files.length > 0) {
+    console.log(`\n비밀값 통과 표식(${ALLOW_MARK}) — ${files.length}개 파일. 진짜 예시 값인지는 사람이 본다`);   // 몇 곳인가
+    console.log(`  ${files.slice(0, 8).join(' · ')}${files.length > 8 ? ' …' : ''}`);                              // 어디인가
+  }
+}
+
 // --- 차단 기록 — 세지 않고 보여 준다(D14) ------------------------------------
 //
 // 같은 이유로 되풀이해 막히는지는 하네스가 막지 않는다. 몇 번이 많은지는

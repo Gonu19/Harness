@@ -29,7 +29,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { git, gitPaths } from './git.mjs';
 import { skip, pass, block, cannot } from './verdict.mjs';
-import { loadGates, isSourcePath } from './gates.mjs';
+import { loadGates, isSourcePath, isTestPath } from './gates.mjs';
 
 /** git 의 빈 트리. 커밋이 하나도 없는 저장소의 기준점이다. */
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
@@ -71,7 +71,15 @@ export function parseFeatures(prdText) {
 const NOT_SOURCE = /(\.md$|^\.claude\/|^\.cursor\/|^\.vscode\/|^\.idea\/|^docs\/|^decisions\/|^\.git(ignore|attributes)$|^\.editorconfig$|^LICENSE)/i;
 
 export function isSource(path, gates = null) {
-  if (gates?.declared?.source) return isSourcePath(path, gates) && !/\.md$/i.test(path);
+  // 선언이 있으면 커밋 게이트와 같은 정의를 쓴다 — 구현 경로 **또는 테스트 경로**.
+  // 테스트는 구현 경로 밖에 있을 수 있다(`tests/`). 구현 경로만 보면 테스트만 고친 턴이
+  // 판정 없이 지나간다 — 판정 명령이 돌리는 것이 바로 그 테스트인데도.
+  if (gates?.declared?.source) {
+    const code = isSourcePath(path, gates) || isTestPath(path, gates);   // 구현이거나 테스트다
+    return code && !/\.md$/i.test(path);                                 // 그 안의 문서는 뺀다
+  }
+
+  // 선언이 없으면 넓게 본다(위 주석) — 설정·문서만 뺀다.
   return !NOT_SOURCE.test(path);
 }
 
