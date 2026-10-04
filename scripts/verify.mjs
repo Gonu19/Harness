@@ -54,6 +54,7 @@ const HOOK = {
   commit: join(CC, 'commit-checklist.mjs'),
   stop: join(CC, 'stop-check.mjs'),
   baseline: join(CC, 'session-baseline.mjs'),
+  notice: join(CC, 'prereq-notice.mjs'),
 };
 const GIT_COMMAND_LIB = join(CC, 'git-command.mjs');
 
@@ -1669,12 +1670,12 @@ async function verifyClaudeInstall() {
       dry.code === 0 && !existsSync(fresh.file) && dry.out.includes('추가'),
       `exit=${dry.code} 파일생성=${existsSync(fresh.file)}`);
 
-    // 2) --apply 는 쓴다. 훅 일곱이 전부 들어가야 한다.
+    // 2) --apply 는 쓴다. 훅 여덟이 전부 들어가야 한다(D27 알림 훅 포함).
     const put = runScript(script, ['--apply'], { env: fresh.env });
     const after = existsSync(fresh.file) ? read(fresh) : {};
     const mine = existsSync(fresh.file) ? commands(after).filter((c) => c.includes('/claude-code/')) : [];
-    record(I, '--apply 로 훅 일곱이 걸린다', 'pass',
-      put.code === 0 && mine.length === 7, `exit=${put.code} 걸린수=${mine.length}`);
+    record(I, '--apply 로 훅 여덟이 걸린다', 'pass',
+      put.code === 0 && mine.length === 8, `exit=${put.code} 걸린수=${mine.length}`);
 
     // 2b) 이식된 문서는 절대 경로 대신 `$HARNESS_HOME` 으로 하네스를 부른다.
     //     값이 안 걸리면 문서의 명령이 전부 틀린 경로가 된다.
@@ -1774,7 +1775,7 @@ async function verifyClaudeInstall() {
       },
     };
     const eachOnce = (j) => ['edit-check', 'guard-migrations', 'commit-checklist', 'guard-script-writes',
-      'session-log', 'session-baseline', 'stop-check']
+      'session-log', 'session-baseline', 'stop-check', 'prereq-notice']
       .map((n) => [n, commands(j).filter((c) => c.includes(`/${n}.mjs`)).length])
       .filter(([, k]) => k !== 1);
     const shared2 = home(JSON.stringify(oldShape, null, 2)); boxes.push(shared2);
@@ -1803,7 +1804,7 @@ async function verifyClaudeInstall() {
     const again = runScript(script, ['--apply'], { env: fresh.env });
     record(I, '두 번 돌려도 늘지 않는다', 'pass',
       again.code === 0 && again.out.includes('바꿀 것 0건')
-      && commands(read(fresh)).filter((c) => c.includes('/claude-code/')).length === 7,
+      && commands(read(fresh)).filter((c) => c.includes('/claude-code/')).length === 8,
       again.out.slice(-200));
 
     // 4) **깨진 JSON 은 판정 불가다.** 새로 쓰면 사람의 설정이 통째로 사라진다.
@@ -2223,6 +2224,49 @@ function verifyNext() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// 검사 14 — 구현 전 문서 알림 (D27). **막지 않고, 세션에 한 번, 구현 파일에만.**
+//
+// 짝의 막힘 쪽은 "말하지 않아야 할 때 말하지 않는다" 다 — 이 훅은 막는 일이 없으므로
+// 소음이 곧 거짓 차단이다(편집마다 같은 말이 나오면 사람이 훅을 끈다).
+// ---------------------------------------------------------------------------
+function verifyNotice() {
+  const T = 'prereq-notice';
+  const root = mkdtempSync(join(tmpdir(), 'harness-notice-'));
+  const w = (rel, body) => { const p = join(root, rel); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, body); };
+  const edit = (rel, sid) => runHook(HOOK.notice,
+    { hook_event_name: 'PostToolUse', tool_name: 'Write', session_id: sid, cwd: root, tool_input: { file_path: join(root, rel) } }, root);
+  const said = (r) => { try { return JSON.parse(r.out).hookSpecificOutput?.additionalContext ?? ''; } catch { return ''; } };   // 모델에게 간 말
+
+  try {
+    spawnSync('git', ['init', '-q', root], { encoding: 'utf8', windowsHide: true });   // 저장소
+    w('PRD.md', '# PRD\n\n## 목표\n\n<채울 것: 문제 한 줄>\n');                         // 빈 칸이 남은 PRD
+    w('src/a.js', 'module.exports = 1;\n');                                             // 구현 파일
+
+    const first = edit('src/a.js', 's1');                                               // 구현 파일을 처음 고친다
+    record(T, '빈 칸이 있는데 구현 파일을 고치면 → 모델 컨텍스트로 알린다', 'pass',
+      first.code === 0 && said(first).includes('채우지 않은 칸') && said(first).includes('PRD.md'), first.out.slice(0, 300));
+    record(T, '알리기만 한다 — 막지 않는다(exit 0)', 'pass', first.code === 0, `exit=${first.code}`);
+
+    const again = edit('src/a.js', 's1');                                               // 같은 세션에서 또 고친다
+    record(T, '같은 세션에서는 다시 말하지 않는다', 'block', again.code === 0 && said(again) === '', again.out);
+
+    const doc = edit('README.md', 's2');                                                // 새 세션 · 문서 편집
+    record(T, '구현 파일이 아니면 말하지 않는다', 'block', doc.code === 0 && said(doc) === '', doc.out);
+
+    writeFileSync(OFF_FILE, '끔\n');                                                    // 하네스를 끈다
+    const off = edit('src/a.js', 's3');                                                 // 새 세션 · 구현 파일
+    rmSync(OFF_FILE, { force: true });                                                  // 다시 켠다
+    record(T, '하네스를 끄면 말하지 않는다', 'block', off.code === 0 && said(off) === '', off.out);
+
+    w('PRD.md', '# PRD\n\n## 목표\n\n채웠다\n');                                         // 빈 칸을 채운다
+    const filled = edit('src/a.js', 's4');                                              // 새 세션 · 구현 파일
+    record(T, '다 채웠으면 말하지 않는다', 'block', filled.code === 0 && said(filled) === '', filled.out);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
 const SUITES = [
   ['guard-migrations', () => verifyMigrations(fx)],
   ['commit-checklist', () => verifyCommit(fx)],
@@ -2244,6 +2288,7 @@ const SUITES = [
   ['block-log', () => verifyBlockLog()],
   ['recovery', () => verifyRecovery()],
   ['next', () => verifyNext()],
+  ['prereq-notice', () => verifyNotice()],
 ];
 const onlyIndex = process.argv.indexOf('--only');
 const ONLY = onlyIndex >= 0

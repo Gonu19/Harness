@@ -58,6 +58,7 @@ C4Container
 | `adapters/claude-code/stop-check` · `session-baseline` · `scripts/done` | `D11` · 복구점 `D16` |
 | `core/blocklog` (두 어댑터가 막을 때 남긴다) | `D14` |
 | `core/off` (`guard` 가 먼저 본다) | `D15` |
+| `adapters/claude-code/prereq-notice` (편집 시 알림) · `scripts/next` · `core/cycle` | `D27` · `D20` |
 | `template/.claude/settings.project.json` · `rules/cycle.md` | `D13` · `D12` |
 | `scripts/apply-template` · `skills/` | `D4` · `D5` |
 

@@ -67,6 +67,8 @@ const HOOKS = [
     timeout: 30, statusMessage: '커밋 전 확인' },
   { file: 'guard-script-writes.mjs', event: 'PreToolUse', matcher: 'Bash|PowerShell',
     timeout: 30, statusMessage: '스크립트 쓰기 차단' },
+  // D27 — 구현 파일을 처음 고칠 때 PRD·C4 빈 칸을 알린다. **막지 않는다** — 감싸지 않는다.
+  { file: 'prereq-notice.mjs', event: 'PostToolUse', matcher: 'Write|Edit', timeout: 15, record: true },
   // 기록만 하는 훅 — **막지 않는다**(각 파일 머리 주석). 명령 줄도 감싸지 않는다.
   { file: 'session-log.mjs', event: 'SessionStart', matcher: null, timeout: 15, record: true },
   // D11 — 기준점을 남기고, 턴이 끝날 때 완료 판정이 돌았는지 묻는다.

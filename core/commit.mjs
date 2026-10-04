@@ -290,6 +290,27 @@ export const UNFILLED = /<채울 것[^>]*>/g;
  * HTML 주석 안은 센다에서 뺀다 — 템플릿의 설명 문구가 `<채울 것>` 을
  * **언급**한다. 코드 펜스(Mermaid) 안은 센다 — 다이어그램도 채워야 한다.
  */
+/**
+ * 구현 파일을 고치는 순간 알릴 말 — **막지 않는다.** (D27)
+ *
+ * D7 은 칸이 남은 채 **커밋하면** 막는다. 그런데 그때는 이미 구현을 다 해 버린 뒤라
+ * 되돌리는 비용이 가장 크다. 같은 사실을 첫 편집 때 알리면 헛일이 준다. 막지는 않는다 —
+ * PRD 를 쓰기 전에 라이브러리를 시험해 보는 탐색 코드는 정상이다.
+ *
+ * @param {string} root  저장소 뿌리
+ * @param {string} rel   고친 파일 (뿌리 기준 · posix)
+ * @param {{source:string[]}} paths  구현 경로(`core/gates.mjs`)
+ * @returns {string|null}  알릴 말. 알릴 것이 없으면 null
+ */
+export function prereqNotice(root, rel, paths) {
+  if (!isSourcePath(rel, paths)) return null;                         // 구현 파일이 아니면 알릴 것이 없다
+  const left = checkPrerequisites(root);                              // 커밋 게이트와 **같은** 판정을 쓴다
+  if (left.length === 0) return null;                                 // 다 채웠으면 조용하다
+  return '구현 파일을 고쳤다. 이대로는 **첫 구현 커밋이 막힌다**(D7) — 먼저 채울 칸:\n\n' +
+    left.map((s) => `  · ${s}`).join('\n') + '\n\n' +                 // 무엇이 남았나 — 커밋 게이트의 말 그대로
+    '탐색 코드라면 그대로 둬도 된다. 이 알림은 막지 않고, 세션에 한 번만 나온다. (D27)';
+}
+
 function checkPrerequisites(root) {
   const out = [];
   for (const name of ['PRD.md', 'ARCHITECTURE.md']) {
