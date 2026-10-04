@@ -207,6 +207,16 @@ export function nextActivity(root) {
   const by = (st) => features.filter((f) => f.state === st).map((f) => f.id);
   const done = (id) => `node "$HARNESS_HOME/scripts/done.mjs" ${id}`;
 
+  // 판정 기록이 **하나도 없으면** 「새로」 를 믿지 않는다. 기록은 커밋되지 않는다
+  // (`.git/harness/`) — 새 기계·새 클론에서는 다 만든 기능도 "한 번도 안 돈" 것으로
+  // 보인다. 실제로 그랬다(2026-10-01, 기계를 옮기자 F1~F6 전부 「새로」). 만들었는지
+  // 모르는 채 구현을 시키지 않고, 먼저 판정해서 **지금 상태를 안다.** 판정은 싸다.
+  if (runs.length === 0 && by('새로').length > 0) {
+    return result('QA', '이 저장소(이 기계)에 판정 기록이 없다 — 만든 기능인지 아직 모른다',
+      [...by('새로').map(done),                                                       // 범위의 기능을 전부 한 번씩
+       '기록은 커밋되지 않는다(.git/harness/). 새 기계·새 클론이면 이것이 첫 할 일이다'], features);
+  }
+
   if (by('실패').length > 0) {
     const f = by('실패');
     return result('구현', `지금 코드에서 판정이 실패했다 — ${f.join(', ')}`,

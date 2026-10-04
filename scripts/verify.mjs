@@ -1138,6 +1138,21 @@ function verifyGitHooks() {
     `exit=${install.status}\n${install.stdout}${install.stderr}`);
   if (install.status !== 0) { rmSync(fx.root, { recursive: true, force: true }); return; }
 
+  // 저장소·하네스를 옮기면 훅이 **없는 스크립트**를 가리킨다. 그 훅은 산 것이 아니다 —
+  // 실제로 걸렸다(2026-10-01, 커밋마다 `Cannot find module`). gates-report 가 미리 말해야 한다.
+  const report = () => runScript(join(REPO, 'scripts', 'gates-report.mjs'), [fx.root], { env: fakeHome(true).env });
+  const healthy = report();                                                              // 막 설치한 상태
+  record(H, '설치 직후 → git 훅 2/2 · 경로 경고 없음', 'pass',
+    healthy.out.includes('git 훅 2/2') && !healthy.out.includes('없는 스크립트'), healthy.out.slice(0, 300));
+  const hookFile = join(fx.root, '.git', 'hooks', 'pre-commit');                         // 옮겨진 것처럼 만들 훅
+  const original = readFileSync(hookFile, 'utf8');                                       // 되돌릴 원본
+  writeFileSync(hookFile, original.replace(/node "[^"]+"/, 'node "Z:/옮겨서-없는/pre-commit.mjs"'));   // 옛 경로를 흉내 낸다
+  const moved = report();                                                                // 경로가 틀린 상태
+  writeFileSync(hookFile, original);                                                     // 다음 사례를 위해 되돌린다
+  record(H, '훅이 없는 스크립트를 가리키면 → 산다고 세지 않고 말한다', 'block',
+    moved.out.includes('git 훅 1/2') && moved.out.includes('없는 스크립트') && moved.out.includes('옮겨서-없는'),
+    moved.out.slice(-500));
+
   const commit = (msg) => git(fx.root, ['commit', '-m', msg]);
 
   try {
@@ -2106,8 +2121,10 @@ function verifyNext() {
 
     status('- 기능: F1');
     r = say();
-    record(N, '반복의 기능 줄 밖의 기능은 보지 않는다 → F1 새로 → 구현', 'pass',
-      is(r, '구현') && r.out.includes('F1 새로') && !r.out.includes('F2'), r.out);
+    // 판정 기록이 하나도 없다 — 새 기계·새 클론과 구별할 수 없다. 「새로」 를 믿고 구현을
+    // 시키지 않고, 먼저 판정하라고 한다. 반복의 기능 줄 밖(F2)은 보지 않는다.
+    record(N, '판정 기록이 하나도 없으면 → QA (먼저 판정해서 안다) · 범위 밖은 안 본다', 'pass',
+      is(r, 'QA') && r.out.includes('판정 기록이 없다') && r.out.includes('F1 새로') && !r.out.includes('F2'), r.out);
     record(N, '실제 인덱스를 건드리지 않는다', 'block',
       git(root, ['diff', '--cached', '--name-only']).stdout.trim() === '', '');
 
@@ -2130,6 +2147,12 @@ function verifyNext() {
     git(root, ['commit', '-q', '-m', '더하기']);
     r = say();
     record(N, '전부 통과 · 깨끗하다 → 회고', 'pass', is(r, '회고') && r.out.includes('/harness-retro'), r.out);
+
+    // 기록이 **있는** 저장소에서 한 번도 안 돈 기능은 정말 새 기능이다 → 구현.
+    status('- 기능: F1, F4');                                                   // 이번 반복에 F4 를 더한다
+    prd(['| F1 | 더하기 | `node -e "process.exit(0)"` |', '| F4 | 나누기 | `node -e "process.exit(0)"` |']);
+    r = say();
+    record(N, '기록이 있고 한 번도 안 돈 기능 → 구현 (만든다)', 'pass', is(r, '구현') && r.out.includes('F4 새로'), r.out);
 
     // 우선순위 — 깨진 것(실패)을 두고 다른 것을 다시 판정(QA)하지 않는다.
     status('- 기능: F1, F3');

@@ -185,6 +185,9 @@ for (const path of settingsFiles) {
         const cmd = String(h?.command ?? '');
         for (const name of ['edit-check', 'guard-migrations', 'commit-checklist', 'guard-script-writes', 'stop-check']) {
           if (!cmd.includes(name)) continue;
+          // 가리키는 스크립트가 없으면 등록돼 있어도 죽은 훅이다 — 하네스를 옮기면 이렇게 된다.
+          const script = /node\s+"([^"]+)"/.exec(cmd)?.[1];                     // 훅이 부르는 스크립트 경로
+          if (script && !existsSync(script)) { brokenHooks.push(`Claude Code ${name} → ${script}`); continue; }   // 산다고 세지 않는다
           registered.add(name);
           const wrapped = /exit 2/.test(cmd);                                  // "0 이 아니면 2" 로 감쌌나
           if (name === 'stop-check') stopWrapped = stopWrapped || wrapped;      // Stop 은 감싸면 안 된다
@@ -220,11 +223,23 @@ const off = readOff();
 if (off.off) registered.clear();
 
 // --- 계층 2: git 훅 ---------------------------------------------------------
+/**
+ * 훅이 가리키는 스크립트가 **실제로 있는 훅만** 산다고 본다.
+ *
+ * 훅 파일에는 하네스의 **절대 경로**가 박힌다. 저장소를 복사하거나 하네스를 옮기면
+ * 그 경로가 틀려지고, 훅은 "설치됨" 으로 보이는데 커밋마다 `Cannot find module` 로
+ * 죽는다 — 실제로 걸렸다(2026-10-01). 그 사실을 커밋하다가가 아니라 여기서 말한다.
+ */
+const brokenHooks = [];                                               // 경로가 틀린 훅 — 「이름 → 없는 경로」
 function gitHookInstalled(name) {
-  const path = join(gitDir, 'hooks', name);
-  if (!existsSync(path)) return false;
-  try { return readFileSync(path, 'utf8').includes('# harness-managed'); }
-  catch { return false; }
+  const path = join(gitDir, 'hooks', name);                            // 이 저장소의 훅 파일
+  if (!existsSync(path)) return false;                                 // 훅 파일이 없다
+  let text;
+  try { text = readFileSync(path, 'utf8'); } catch { return false; }   // 못 읽으면 산다고 하지 않는다
+  if (!text.includes('# harness-managed')) return false;               // 우리 훅이 아니다
+  const target = /node\s+"([^"]+)"/.exec(text)?.[1];                   // 훅이 부르는 스크립트 경로
+  if (target && !existsSync(target)) { brokenHooks.push(`git ${name} → ${target}`); return false; }   // 가리키는 곳이 없다
+  return true;                                                         // 우리 훅이고 대상도 있다
 }
 const gitHooks = {
   'pre-commit': gitHookInstalled('pre-commit'),
@@ -561,6 +576,14 @@ if (gates.some((g) => g.applies) && (liveGit === 0 || registered.size === 0)) {
     console.log('  ★ 도구 계층이 비어 있다. 편집 직후 검사가 없고, 커밋 게이트는 `--no-verify` 로 뚫린다');
     console.log('    → `adapters/claude-code/install.mjs` (미리보기 후 --apply)');
   }
+}
+
+// 경로가 틀린 훅 — 저장소나 하네스를 옮기면 생긴다. 표에서는 ★(없음)으로 이미 셌다.
+if (brokenHooks.length > 0) {
+  console.log('\n★ 훅이 없는 스크립트를 가리킨다 — 저장소나 하네스를 옮겼나');            // 무엇이 틀렸나
+  for (const b of brokenHooks) console.log(`    ${b}`);                                   // 어느 훅이 어디를
+  console.log('    → git 훅: `node <하네스>/adapters/git/install.mjs <저장소>`');          // git 계층 고치는 법
+  console.log('    → Claude Code 훅: `node <하네스>/adapters/claude-code/install.mjs --apply`');   // 도구 계층 고치는 법
 }
 
 // 감싸기의 반대쪽(D22) — node 가 없을 때 **빠져나올 길**이 있는가.
