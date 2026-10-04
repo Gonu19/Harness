@@ -559,6 +559,9 @@ if (iteration.missing) {
   console.log('  기록 없음 — STATUS.md 에 「이번 반복」 절이 없다. 회고가 남을 자리가 없다');
 } else if (iteration.error) {
   console.log(`  ✗ STATUS.md 를 읽지 못했다 — **없는 것과 다른 사실이다**\n      ${iteration.error}`);
+} else if (iteration.closed) {
+  // 닫힌 반복(D28)은 형식이 깨진 것이 아니다 — 회고가 끝났고 다음 목표를 사람이 정할 차례다.
+  console.log(`  닫힘 (${iteration.closedAt} · ${iteration.age}일째) — 다음 목표를 사람이 정하면 연다`);
 } else if (iteration.start === null) {
   console.log('  ✗ 「이번 반복」 절은 있는데 시작일을 못 읽었다 — `- 시작: YYYY-MM-DD` 형식');
 } else {

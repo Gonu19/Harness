@@ -2190,6 +2190,15 @@ function verifyNext() {
     r = say();
     record(N, '기록이 있고 한 번도 안 돈 기능 → 구현 (만든다)', 'pass', is(r, '구현') && r.out.includes('F4 새로'), r.out);
 
+    // D28 — 회고로 닫힌 반복. 형식이 깨진 것과 다르다 — 다음 목표를 사람이 정할 차례다.
+    w('STATUS.md', '# 상태\n\n## 이번 반복\n\n- 닫힘: 2026-10-05 — 다음 목표를 사람이 정하면 연다\n');   // 닫힌 반복
+    r = say();                                                                                         // 다음은?
+    record(N, '닫힌 반복 → 기획 (다음 목표는 사람이 정한다)', 'pass',
+      is(r, '기획') && r.out.includes('반복이 닫혔다') && !r.out.includes('못 읽었다'), r.out);
+    const shown = runScript(join(REPO, 'scripts', 'gates-report.mjs'), [root], { env: fakeHome(true).env });   // 표는?
+    record(N, 'gates-report 는 닫힌 반복을 형식 오류로 말하지 않는다', 'block',
+      shown.out.includes('닫힘 (2026-10-05') && !shown.out.includes('시작일을 못 읽었다'), shown.out.slice(-600));
+
     // 우선순위 — 깨진 것(실패)을 두고 다른 것을 다시 판정(QA)하지 않는다.
     status('- 기능: F1, F3');
     prd(['| F1 | 더하기 | `node -e "process.exit(0)"` |', '| F3 | 곱하기 | `node -e "process.exit(1)"` |']);

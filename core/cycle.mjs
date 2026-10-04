@@ -110,6 +110,10 @@ export function readIteration(root) {
 
   // HTML 주석 안의 설명 문구는 건너뛴다 — 형식 예시를 값으로 읽으면 안 된다.
   const body = section.replace(/<!--[\s\S]*?-->/g, '');                    // 주석을 뺀 본문
+
+  // 닫힌 반복(D28) — 회고는 끝났고 다음 목표를 사람이 아직 안 정했다. 형식이 깨진 것과 다르다.
+  const closedAt = body.match(/^- 닫힘:\s*(\d{4}-\d{2}-\d{2})/m)?.[1] ?? null;   // 닫은 날
+  if (closedAt) return { closed: true, closedAt, start: null, goal: null, scope: null, age: daysSince(closedAt) };   // 닫힌 지 며칠째
   const start = body.match(/^- 시작:\s*(\d{4}-\d{2}-\d{2})\s*$/m)?.[1] ?? null;   // 시작일
   const goal = body.match(/^- 목표:\s*(.+)$/m)?.[1]?.trim() ?? null;       // 목표 한 줄
   const scopeLine = body.match(/^- 기능:\s*(.+)$/m)?.[1] ?? '';            // 기능 줄(선택)
@@ -159,6 +163,12 @@ export function nextActivity(root) {
   if (iteration.missing) {
     return result('기획', '「이번 반복」 이 없다 — 무엇을 끝내려는지 정해진 것이 없다',
       ['STATUS.md 에 「이번 반복」 을 연다 — 시작일, 끝났을 때 판정할 수 있는 목표 한 줄']);
+  }
+  // 반복이 닫혔다 — 회고는 끝났다. 다음 목표는 사람이 정한다(D28). 에이전트가 정하지 않는다.
+  if (iteration.closed) {
+    return result('기획', `반복이 닫혔다(${iteration.closedAt}) — 다음 목표를 사람이 정한다`,
+      ['다음 반복의 목표 한 줄과 끝낼 기능(PRD 번호)을 사람에게 묻는다 — 에이전트가 정하지 않는다',
+       '정해지면 STATUS.md 「이번 반복」 을 시작일·목표·기능으로 갈아 쓴다']);
   }
   if (!iteration.start || !iteration.goal) {
     return result('기획', '「이번 반복」 의 시작일이나 목표를 못 읽었다',
