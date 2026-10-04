@@ -37,15 +37,17 @@ export const REPEAT_LINE =
  * @param {string} [e.cwd]
  */
 export function logBlock(e) {
+  // 한 줄을 덧붙이기만 한다 — 세지도, 고치지도 않는다. 동시에 써도 줄이 섞이지 않는다.
   try {
-    const path = blockLogPath();
-    mkdirSync(dirname(path), { recursive: true });
-    appendFileSync(path, `${JSON.stringify({ at: new Date().toISOString(), ...e })}\n`, 'utf8');
+    const path = blockLogPath();                                                                // 기록 파일 자리
+    mkdirSync(dirname(path), { recursive: true });                                              // 디렉터리가 없으면 만든다
+    appendFileSync(path, `${JSON.stringify({ at: new Date().toISOString(), ...e })}\n`, 'utf8');   // 시각을 붙여 한 줄
   } catch {
     // 기록은 판정이 아니다. 못 써도 막는 것은 그대로 막는다.
   }
 }
 
+/** 경로 비교용 — 절대 경로 · 슬래시 · 소문자(Windows 는 대소문자를 안 가린다). */
 const norm = (p) => resolve(p).replace(/\\/g, '/').toLowerCase();
 
 /**
@@ -57,24 +59,27 @@ const norm = (p) => resolve(p).replace(/\\/g, '/').toLowerCase();
  * @returns {{missing:true}|{error:string}|{total:number, worst:{count:number, gate:string, head:string}|null}}
  */
 export function summarize(target, days = 7) {
-  const path = blockLogPath();
-  if (!existsSync(path)) return { missing: true };
-  let lines;
+  // 기록을 읽는다. 없는 것과 못 읽은 것을 가른다 — "0건" 과 "모른다" 는 다른 사실이다.
+  const path = blockLogPath();                                            // 기록 파일 자리
+  if (!existsSync(path)) return { missing: true };                        // 아직 막힌 적이 없거나 파일이 없다
+  let lines;                                                              // 기록 줄들
   try { lines = readFileSync(path, 'utf8').split('\n').filter(Boolean); }
-  catch (error) { return { error: String(error) }; }
+  catch (error) { return { error: String(error) }; }                      // 못 읽었다
 
-  const since = Date.now() - days * 86400000;
-  const root = norm(target);
+  // 이 저장소의 최근 기록만 남긴다. 기록은 전역이라 다른 저장소 줄이 섞여 있다.
+  const since = Date.now() - days * 86400000;                             // 며칠 전부터 볼까
+  const root = norm(target);                                              // 대상 저장소 뿌리
   const mine = lines
-    .map((l) => { try { return JSON.parse(l); } catch { return null; } })
-    .filter((e) => e && e.cwd && Date.parse(e.at) >= since)
-    .filter((e) => { const c = norm(e.cwd); return c === root || c.startsWith(`${root}/`); });
+    .map((l) => { try { return JSON.parse(l); } catch { return null; } }) // 깨진 줄은 버린다
+    .filter((e) => e && e.cwd && Date.parse(e.at) >= since)               // 기간 안이고 위치가 적힌 줄
+    .filter((e) => { const c = norm(e.cwd); return c === root || c.startsWith(`${root}/`); });   // 이 저장소 안에서 막힌 것
 
-  const groups = new Map();
+  // 같은 세션 · 같은 게이트 · 같은 이유끼리 묶어 가장 많이 되풀이된 것을 찾는다.
+  const groups = new Map();                                               // 묶음 → 횟수
   for (const e of mine) {
-    const key = `${e.session ?? String(e.at).slice(0, 10)}\0${e.gate}\0${e.head}`;
-    groups.set(key, { count: (groups.get(key)?.count ?? 0) + 1, gate: e.gate, head: e.head });
+    const key = `${e.session ?? String(e.at).slice(0, 10)}\0${e.gate}\0${e.head}`;   // git 계층은 세션 대신 날짜
+    groups.set(key, { count: (groups.get(key)?.count ?? 0) + 1, gate: e.gate, head: e.head });   // 한 번 더 셌다
   }
-  const worst = [...groups.values()].sort((a, b) => b.count - a.count)[0] ?? null;
-  return { total: mine.length, worst };
+  const worst = [...groups.values()].sort((a, b) => b.count - a.count)[0] ?? null;   // 가장 많이 되풀이된 묶음
+  return { total: mine.length, worst };                                   // 막지 않는다 — 보여 줄 재료다
 }

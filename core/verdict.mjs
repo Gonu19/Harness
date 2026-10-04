@@ -42,7 +42,7 @@ export const cannot = (what, detail = '') => ({ verdict: 'cannot', what, detail 
 
 /** 막거나 판정 불가면 참. 어댑터가 "통과시켜도 되나" 를 묻는 자리. */
 export function isStop(v) {
-  return v.verdict === 'block' || v.verdict === 'cannot';
+  return v.verdict === 'block' || v.verdict === 'cannot';   // 둘 다 멈춤이다 — 판정 불가는 통과가 아니다
 }
 
 /**
@@ -50,18 +50,21 @@ export function isStop(v) {
  * `cannot` 이 `block` 보다 앞선다 — 검사가 못 돈 사실이 먼저 알려져야 한다.
  */
 export function worst(verdicts) {
-  const blocks = verdicts.filter((v) => v.verdict === 'block');
   // 막는 이유가 여럿이면 **전부** 보여 준다. 하나만 보이면 그걸 고친 뒤 다른 이유로
   // 또 막히고, 그건 같은 명령을 두 번 부르게 만든다.
-  if (!verdicts.some((v) => v.verdict === 'cannot') && blocks.length > 1) {
-    return block(blocks.map((b) => b.reason).join('\n\n──────────\n\n'));
+  const blocks = verdicts.filter((v) => v.verdict === 'block');                  // 막는 판정만 모은다
+  if (!verdicts.some((v) => v.verdict === 'cannot') && blocks.length > 1) {      // 판정 불가가 없고 막는 이유가 둘 이상이면
+    return block(blocks.map((b) => b.reason).join('\n\n──────────\n\n'));        // 이유를 이어 붙여 한 번에 막는다
   }
-  return worstOne(verdicts);
+
+  // 그 밖에는 가장 무거운 판정 하나를 고른다.
+  return worstOne(verdicts);                                                     // cannot > block > pass > skip
 }
 
+/** 무거운 순서대로 처음 만나는 판정. 아무것도 없으면 소관 아님이다. */
 function worstOne(verdicts) {
-  return verdicts.find((v) => v.verdict === 'cannot')
-      ?? verdicts.find((v) => v.verdict === 'block')
-      ?? verdicts.find((v) => v.verdict === 'pass')
-      ?? skip();
+  return verdicts.find((v) => v.verdict === 'cannot')    // 검사가 못 돌았다 — 가장 먼저 알린다
+      ?? verdicts.find((v) => v.verdict === 'block')     // 막아야 한다
+      ?? verdicts.find((v) => v.verdict === 'pass')      // 검사했고 이상 없다
+      ?? skip();                                          // 아무도 소관이 아니었다
 }

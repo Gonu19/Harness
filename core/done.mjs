@@ -43,17 +43,20 @@ const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
  * @returns {{id:string, command:string|null}[]} command 가 null 이면 판정 없는 기능
  */
 export function parseFeatures(prdText) {
-  const section = prdText.replace(/<!--[\s\S]*?-->/g, '').split(/^## /m)
-    .find((s) => s.startsWith('핵심 기능'));
-  if (!section) return [];
+  // 「핵심 기능」 절을 찾는다. 주석 안의 예시 표는 값이 아니다.
+  const section = prdText.replace(/<!--[\s\S]*?-->/g, '').split(/^## /m)   // 주석을 빼고 절마다 자른다
+    .find((s) => s.startsWith('핵심 기능'));                                 // 기능 표가 있는 절
+  if (!section) return [];                                                   // 절이 없으면 기능도 없다
+
+  // 표 줄을 기능으로 바꾼다 — 첫 칸이 번호, 마지막 칸이 판정.
   return section.split('\n')
-    .filter((l) => l.trim().startsWith('|'))
-    .map((l) => l.split('|').map((c) => c.trim()).filter((c, i, a) => i > 0 && i < a.length - 1))
-    .filter((cells) => cells.length >= 3 && !/^-+$/.test(cells[0]) && cells[0] !== '#')
+    .filter((l) => l.trim().startsWith('|'))                                 // 표 줄만
+    .map((l) => l.split('|').map((c) => c.trim()).filter((c, i, a) => i > 0 && i < a.length - 1))   // 칸으로 나눈다
+    .filter((cells) => cells.length >= 3 && !/^-+$/.test(cells[0]) && cells[0] !== '#')            // 머리줄·구분선은 뺀다
     .map((cells) => {
-      const verdict = cells[cells.length - 1];
-      const command = /<채울 것/.test(verdict) ? null : (verdict.match(/`([^`]+)`/)?.[1] ?? null);
-      return { id: cells[0], command };
+      const verdict = cells[cells.length - 1];                               // 「완료 판정」 칸
+      const command = /<채울 것/.test(verdict) ? null : (verdict.match(/`([^`]+)`/)?.[1] ?? null);  // 첫 백틱이 명령 · 빈 칸이면 없음
+      return { id: cells[0], command };                                      // 기능 번호와 판정 명령
     });
 }
 
@@ -100,27 +103,33 @@ export function stateDir(root) {
  * 커밋 전후로 같은 값이 나온다. 판정을 돌리고 커밋해도 기록이 살아 있다.
  */
 export function worktreeTree(root) {
-  const real = git(root, ['rev-parse', '--git-path', 'index']);
-  if (!real.ok) return { ok: false, reason: real.reason };
-  const realIndex = resolve(root, real.stdout.trim());
+  // 실제 인덱스의 자리를 묻는다 — 워크트리마다 다르다.
+  const real = git(root, ['rev-parse', '--git-path', 'index']);          // 이 워크트리의 인덱스 경로
+  if (!real.ok) return { ok: false, reason: real.reason };               // 못 물었다
+  const realIndex = resolve(root, real.stdout.trim());                   // 절대 경로로
 
-  const tmp = mkdtempSync(join(tmpdir(), 'harness-tree-'));
+  // 임시 디렉터리에 인덱스를 **복사**해서 거기에 모든 변경을 올린다. 실제 인덱스는 건드리지 않는다.
+  const tmp = mkdtempSync(join(tmpdir(), 'harness-tree-'));               // 복사본을 둘 자리
   try {
-    const index = join(tmp, 'index');
-    if (existsSync(realIndex)) copyFileSync(realIndex, index);
-    const env = { ...process.env, GIT_INDEX_FILE: index };
-    const run = (args) => spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', windowsHide: true, env });
-    const add = run(['add', '-A']);
+    const index = join(tmp, 'index');                                    // 복사한 인덱스
+    if (existsSync(realIndex)) copyFileSync(realIndex, index);           // 있으면 복사(바뀐 파일만 다시 해시된다)
+    const env = { ...process.env, GIT_INDEX_FILE: index };               // git 이 복사본을 쓰게 한다
+    const run = (args) => spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', windowsHide: true, env });   // 복사본으로 git 을 돈다
+
+    // 추적 안 된 파일까지 올린다(.gitignore 는 존중). 실패는 판정 불가다.
+    const add = run(['add', '-A']);                                      // 워킹트리 전부를 복사 인덱스에
     if (add.error || add.status !== 0) {
       return { ok: false, reason: String(add.error?.message || add.stderr || `add 종료코드 ${add.status}`).trim() };
     }
-    const w = run(['write-tree']);
+
+    // 그 인덱스를 트리 객체로 만든다 — 이 해시가 "지금 코드" 의 이름이다.
+    const w = run(['write-tree']);                                       // 트리 해시를 얻는다
     if (w.error || w.status !== 0) {
       return { ok: false, reason: String(w.error?.message || w.stderr || `write-tree 종료코드 ${w.status}`).trim() };
     }
-    return { ok: true, tree: w.stdout.trim() };
+    return { ok: true, tree: w.stdout.trim() };                          // 지금 코드의 트리 해시
   } finally {
-    rmSync(tmp, { recursive: true, force: true });
+    rmSync(tmp, { recursive: true, force: true });                       // 복사본을 치운다
   }
 }
 
@@ -128,26 +137,29 @@ const sessionFile = (dir, id) => join(dir, `session-${String(id).replace(/[^A-Za
 
 /** 세션 시작 트리를 **한 번만** 쓴다. 이미 있으면 그대로 둔다(resume · clear · compact). */
 export function recordBaseline(root, sessionId) {
-  const s = stateDir(root);
-  if (!s.ok) return { ok: false, reason: s.reason };
-  const file = sessionFile(s.dir, sessionId);
-  if (existsSync(file)) return { ok: true, kept: true };
-  const t = worktreeTree(root);
-  if (!t.ok) return t;
-  mkdirSync(s.dir, { recursive: true });
-  writeFileSync(file, JSON.stringify({ tree: t.tree, at: new Date().toISOString() }));
-  prune(s.dir);
+  // 이미 있으면 그대로 둔다 — resume · clear · compact 에도 "세션 시작" 은 처음 한 번이다.
+  const s = stateDir(root);                                              // `<git-dir>/harness`
+  if (!s.ok) return { ok: false, reason: s.reason };                     // 상태 자리를 못 찾았다
+  const file = sessionFile(s.dir, sessionId);                            // 이 세션의 기준점 파일
+  if (existsSync(file)) return { ok: true, kept: true };                 // 이미 남겼다
+
+  // 지금 코드의 해시를 남긴다. Stop 이 "이 세션이 무엇을 바꿨나" 를 이것과 비교한다.
+  const t = worktreeTree(root);                                          // 세션 시작 시점의 트리
+  if (!t.ok) return t;                                                   // 해시 실패 — Stop 이 HEAD 로 물러난다
+  mkdirSync(s.dir, { recursive: true });                                 // 상태 자리를 만든다
+  writeFileSync(file, JSON.stringify({ tree: t.tree, at: new Date().toISOString() }));   // 한 번 쓰고 안 고친다
+  prune(s.dir);                                                          // 오래된 세션 파일을 치운다
   return { ok: true, tree: t.tree };
 }
 
 /** 한 달 지난 세션 기준점은 지운다. 판정 기록(`done.jsonl`)은 건드리지 않는다. */
 function prune(dir) {
-  const old = Date.now() - 30 * 86400000;
+  const old = Date.now() - 30 * 86400000;                                // 한 달 전
   try {
     for (const f of readdirSync(dir)) {
-      if (!f.startsWith('session-')) continue;
-      const p = join(dir, f);
-      if (statSync(p).mtimeMs < old) rmSync(p, { force: true });
+      if (!/^(session|notice)-/.test(f)) continue;                       // 세션 기준점과 알림 표식(D27)만 — 판정 기록은 안 건드린다
+      const p = join(dir, f);                                            // 그 파일
+      if (statSync(p).mtimeMs < old) rmSync(p, { force: true });         // 한 달 지났으면 지운다
     }
   } catch { /* 청소 실패는 판정과 무관하다 */ }
 }
@@ -162,8 +174,8 @@ function prune(dir) {
 export const GREEN_REF = 'refs/worktree/harness/green';
 
 export function markGreen(root, tree) {
-  const r = git(root, ['update-ref', GREEN_REF, tree]);
-  return r.ok ? { ok: true } : { ok: false, reason: r.reason };
+  const r = git(root, ['update-ref', GREEN_REF, tree]);                  // 복구점 ref 가 이 트리를 가리키게 한다
+  return r.ok ? { ok: true } : { ok: false, reason: r.reason };          // 실패는 이유와 함께 돌려준다
 }
 
 /** 복구 명령. 추적되는 파일을 그 트리대로 되돌린다 — 그 뒤에 더한 파일은 지워지고, 추적 안 된 파일은 남는다. */
@@ -171,19 +183,19 @@ export const restoreCommand = `git restore --source=${GREEN_REF} --staged --work
 
 /** 판정 기록을 덧붙인다. 한 호출에 한 줄 — 동시에 써도 줄이 섞이지 않는다. */
 export function recordRun(root, entry) {
-  const s = stateDir(root);
-  if (!s.ok) return { ok: false, reason: s.reason };
-  mkdirSync(s.dir, { recursive: true });
-  appendFileSync(join(s.dir, 'done.jsonl'), `${JSON.stringify(entry)}\n`, 'utf8');
+  const s = stateDir(root);                                              // `<git-dir>/harness`
+  if (!s.ok) return { ok: false, reason: s.reason };                     // 상태 자리를 못 찾았다
+  mkdirSync(s.dir, { recursive: true });                                 // 없으면 만든다
+  appendFileSync(join(s.dir, 'done.jsonl'), `${JSON.stringify(entry)}\n`, 'utf8');   // 한 줄 덧붙인다 — 고치지 않는다
   return { ok: true };
 }
 
 export function readRuns(dir) {
-  const file = join(dir, 'done.jsonl');
-  if (!existsSync(file)) return [];
-  return readFileSync(file, 'utf8').split('\n').filter(Boolean)
-    .map((l) => { try { return JSON.parse(l); } catch { return null; } })
-    .filter(Boolean);
+  const file = join(dir, 'done.jsonl');                                  // 판정 기록 파일
+  if (!existsSync(file)) return [];                                      // 아직 판정을 돌린 적이 없다
+  return readFileSync(file, 'utf8').split('\n').filter(Boolean)          // 줄마다
+    .map((l) => { try { return JSON.parse(l); } catch { return null; } })   // JSON 으로 — 깨진 줄은 null
+    .filter(Boolean);                                                    // 깨진 줄은 버린다
 }
 
 /**
@@ -197,42 +209,47 @@ export function readRuns(dir) {
 export function checkStop({ root, sessionId, stopActive }) {
   // 한 번만 막는다. 막힌 뒤에도 돌리지 않았다면 에이전트가 이유를 말했을 것이고,
   // 그걸 또 막으면 턴이 끝나지 않는다 — 비용의 상한이 "턴당 한 번" 이다.
-  if (stopActive) return skip('이미 한 번 막았다');
+  if (stopActive) return skip('이미 한 번 막았다');                       // 턴당 한 번
 
-  const prd = join(root, 'PRD.md');
+  // 판정 명령이 있는 기능을 모은다. 하나도 없으면 이 게이트가 물을 것이 없다.
+  const prd = join(root, 'PRD.md');                                       // 요구 문서
   if (!existsSync(prd)) return skip('PRD.md 가 없다 — 판정 명령을 둘 곳이 없다');
-  let features;
+  let features;                                                           // 판정 명령이 있는 기능들
   try { features = parseFeatures(readFileSync(prd, 'utf8')).filter((f) => f.command); }
-  catch (error) { return cannot('PRD.md 를 읽지 못했다', String(error)); }
+  catch (error) { return cannot('PRD.md 를 읽지 못했다', String(error)); }   // 있는데 못 읽었다 — 판정 불가
   // 명령이 하나도 없으면 이 게이트의 소관이 아니다. 그 부재는 gates-report 가 센다.
   if (features.length === 0) return skip('판정 명령이 있는 기능이 없다');
 
-  const s = stateDir(root);
+  // 지금 코드의 해시를 구한다. 판정 기록과 맞대 볼 키다.
+  const s = stateDir(root);                                               // `<git-dir>/harness`
   if (!s.ok) return cannot('git 상태 디렉터리를 찾지 못했다', s.reason);
-  const cur = worktreeTree(root);
+  const cur = worktreeTree(root);                                         // 지금 워킹트리의 트리 해시
   if (!cur.ok) return cannot('워킹트리를 해시하지 못했다', cur.reason);
 
   // 기준점: 세션 시작 트리. 없으면(훅이 늦게 걸렸다 · 기록 실패) HEAD 로 물러난다 —
   // 그러면 **이번 세션의 커밋은 못 본다.** 그 사실을 막을 때 같이 말한다.
-  let base = null;
-  let fellBack = false;
+  let base = null;                                                        // 비교 기준 트리
+  let fellBack = false;                                                   // HEAD 로 물러났나
   try { base = JSON.parse(readFileSync(sessionFile(s.dir, sessionId), 'utf8')).tree ?? null; } catch { /* 없다 */ }
   if (!base) {
-    fellBack = true;
-    const h = git(root, ['rev-parse', '--verify', '-q', 'HEAD^{tree}']);
-    base = h.ok ? h.stdout.trim() : EMPTY_TREE;
+    fellBack = true;                                                      // 세션 기준점이 없다
+    const h = git(root, ['rev-parse', '--verify', '-q', 'HEAD^{tree}']);  // 마지막 커밋의 트리
+    base = h.ok ? h.stdout.trim() : EMPTY_TREE;                           // 커밋이 없으면 빈 트리
   }
-  if (base === cur.tree) return skip('이 세션에서 바뀐 것이 없다');
+  if (base === cur.tree) return skip('이 세션에서 바뀐 것이 없다');       // 아무것도 안 바뀌었다
 
-  const d = gitPaths(root, ['diff-tree', '-r', '--name-only', base, cur.tree]);
+  // 바뀐 파일 중 판정 대상(소스·테스트)만 본다. 문서만 고친 턴은 막지 않는다.
+  const d = gitPaths(root, ['diff-tree', '-r', '--name-only', base, cur.tree]);   // 기준점 이후 바뀐 파일
   if (!d.ok) return cannot('바뀐 파일을 읽지 못했다', d.reason);
-  const gates = loadGates(root);
+  const gates = loadGates(root);                                          // 구현 경로 선언
   if (gates.error) return cannot('게이트 선언 파일을 읽지 못했다', gates.error);
-  const changed = d.paths.filter((p) => isSource(p, gates));
+  const changed = d.paths.filter((p) => isSource(p, gates));              // 판정 대상만
   if (changed.length === 0) return skip('문서만 바뀌었다');
 
+  // 지금 코드로 판정을 돌린 기록이 있으면 통과 — 결과가 실패여도 돌린 것이다.
   if (readRuns(s.dir).some((r) => r.tree === cur.tree)) return pass('지금 트리에 대해 판정이 돌았다');
 
+  // 없으면 한 번 막는다. 돌릴 명령을 같이 보여 준다.
   return block(
     `소스가 바뀌었는데 지금 트리로 완료 판정을 돌린 기록이 없다 (D11).\n` +
     `바뀐 것: ${changed.slice(0, 5).join(', ')}${changed.length > 5 ? ' …' : ''}\n\n` +

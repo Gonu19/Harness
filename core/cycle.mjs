@@ -29,11 +29,11 @@ import { git } from './git.mjs';
  * "오늘 시작" 으로 보인다.
  */
 export function daysSince(ymd) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd ?? '');
-  if (!m) return null;
-  const then = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd ?? '');                    // 연·월·일을 뽑는다
+  if (!m) return null;                                                      // 형식이 아니면 모른다
+  const then = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));      // 그날 현지 자정
+  const now = new Date();                                                   // 지금
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()); // 오늘 현지 자정
   return Math.round((today - then) / 86400000);   // 서머타임이 있는 곳에서도 반올림이 맞다
 }
 
@@ -44,43 +44,45 @@ export function daysSince(ymd) {
  * 나가면 표를 믿을 수 없다 — 이 저장소가 종료 코드에서 없앤 혼동과 같은 것이다.
  */
 export function readOpenLedger(root) {
-  const path = join(root, 'decisions', 'OPEN.md');
-  if (!existsSync(path)) return { missing: true };
+  // 파일을 읽는다 — 없는 것과 못 읽은 것을 가른다.
+  const path = join(root, 'decisions', 'OPEN.md');                         // 미결 등록부
+  if (!existsSync(path)) return { missing: true };                         // 이 규약을 안 쓰는 저장소
 
-  let text;
+  let text;                                                                // 등록부 본문
   try { text = readFileSync(path, 'utf8'); }
-  catch (error) { return { error: String(error) }; }
+  catch (error) { return { error: String(error) }; }                       // 못 읽었다
 
   // **절(`## `)별로 나눠 센다.** 한 파일의 모든 표 줄을 세면 「조건 대기」처럼
   // 원래 늙어야 하는 항목이 나이 지표를 차지한다 — 첫 회고에서 실제로 그랬다
   // (가장 오래된 것 13일 = 전부 조건 대기). 그러면 닫기를 피하는 질문이 생겨도
   // 그 숫자에 묻혀 안 보인다.
-  const sections = text.replace(/<!--[\s\S]*?-->/g, '').split(/^## /m);
+  const sections = text.replace(/<!--[\s\S]*?-->/g, '').split(/^## /m);    // 주석을 빼고 절마다 자른다
   const tableOf = (heads) => {
-    const s = sections.find((sec) => heads.some((h) => sec.startsWith(h)));
-    if (!s) return null;
+    const s = sections.find((sec) => heads.some((h) => sec.startsWith(h))); // 이름이 맞는 절
+    if (!s) return null;                                                    // 그 절이 없다
     return s.split('\n')
-      .filter((l) => l.trim().startsWith('|'))
-      .map((l) => l.split('|').map((c) => c.trim()).filter((c, i, a) => i > 0 && i < a.length - 1))
-      .filter((cells) => cells.length >= 2)
-      .filter((cells) => !/^-+$/.test(cells[0] ?? ''))
-      .filter((cells) => cells[0] && cells[0] !== '질문' && !/^<.*>$/.test(cells[0]));
+      .filter((l) => l.trim().startsWith('|'))                              // 표 줄만
+      .map((l) => l.split('|').map((c) => c.trim()).filter((c, i, a) => i > 0 && i < a.length - 1))   // 칸으로 나눈다
+      .filter((cells) => cells.length >= 2)                                 // 칸이 둘 이상인 줄
+      .filter((cells) => !/^-+$/.test(cells[0] ?? ''))                      // 구분선 줄은 뺀다
+      .filter((cells) => cells[0] && cells[0] !== '질문' && !/^<.*>$/.test(cells[0]));   // 머리줄·자리표시자는 뺀다
   };
 
   // `열린 질문` 은 절을 나누기 전의 옛 이름이다. 이미 이식된 저장소를 깨지 않는다.
-  const choosing = tableOf(['고르는 중', '열린 질문']) ?? [];
-  const waiting = tableOf(['조건 대기']) ?? [];
+  const choosing = tableOf(['고르는 중', '열린 질문']) ?? [];              // 지금 답을 찾는 질문
+  const waiting = tableOf(['조건 대기']) ?? [];                            // 트리거를 기다리는 질문
 
+  // 고르는 중인 질문의 나이 — 마지막 칸이 연 날짜다.
   const ages = choosing
-    .map((cells) => daysSince(cells[cells.length - 1]))
-    .filter((n) => n !== null);
+    .map((cells) => daysSince(cells[cells.length - 1]))                    // 며칠째인가
+    .filter((n) => n !== null);                                            // 날짜를 못 읽은 줄은 뺀다
 
   return {
-    open: choosing.length,
-    waiting: waiting.length,
-    oldest: ages.some((n) => n >= 0) ? Math.max(...ages.filter((n) => n >= 0)) : null,
+    open: choosing.length,                                                 // 고르는 중
+    waiting: waiting.length,                                               // 조건 대기
+    oldest: ages.some((n) => n >= 0) ? Math.max(...ages.filter((n) => n >= 0)) : null,   // 가장 오래된 것
     future: ages.filter((n) => n < 0).length,   // max 에 숨기지 않는다
-    dated: ages.length,
+    dated: ages.length,                                                    // 날짜를 읽은 수
   };
 }
 
@@ -96,21 +98,23 @@ export function readOpenLedger(root) {
  * 반복 경계에서만 바뀌므로 단계 선언과 다르다 — 낡을 틈이 회고 한 번이다.
  */
 export function readIteration(root) {
-  const path = join(root, 'STATUS.md');
-  if (!existsSync(path)) return { missing: true };
-  let text;
-  try { text = readFileSync(path, 'utf8'); } catch (error) { return { error: String(error) }; }
+  // STATUS.md 를 읽는다 — 없는 것과 못 읽은 것을 가른다.
+  const path = join(root, 'STATUS.md');                                    // 상태 문서
+  if (!existsSync(path)) return { missing: true };                         // 상태 문서가 없다
+  let text;                                                                // 본문
+  try { text = readFileSync(path, 'utf8'); } catch (error) { return { error: String(error) }; }   // 못 읽었다
 
-  const section = text.split(/^## /m).find((s) => s.startsWith('이번 반복'));
-  if (!section) return { missing: true };
+  // 「이번 반복」 절을 찾는다. 없으면 반복을 안 쓰는 저장소다.
+  const section = text.split(/^## /m).find((s) => s.startsWith('이번 반복'));   // 그 절의 본문
+  if (!section) return { missing: true };                                  // 절이 없다
 
   // HTML 주석 안의 설명 문구는 건너뛴다 — 형식 예시를 값으로 읽으면 안 된다.
-  const body = section.replace(/<!--[\s\S]*?-->/g, '');
-  const start = body.match(/^- 시작:\s*(\d{4}-\d{2}-\d{2})\s*$/m)?.[1] ?? null;
-  const goal = body.match(/^- 목표:\s*(.+)$/m)?.[1]?.trim() ?? null;
-  const scopeLine = body.match(/^- 기능:\s*(.+)$/m)?.[1] ?? '';
-  const scope = /</.test(scopeLine) ? null : (scopeLine.match(/F\d+/g) ?? null);
-  return { start, goal, scope, age: daysSince(start) };
+  const body = section.replace(/<!--[\s\S]*?-->/g, '');                    // 주석을 뺀 본문
+  const start = body.match(/^- 시작:\s*(\d{4}-\d{2}-\d{2})\s*$/m)?.[1] ?? null;   // 시작일
+  const goal = body.match(/^- 목표:\s*(.+)$/m)?.[1]?.trim() ?? null;       // 목표 한 줄
+  const scopeLine = body.match(/^- 기능:\s*(.+)$/m)?.[1] ?? '';            // 기능 줄(선택)
+  const scope = /</.test(scopeLine) ? null : (scopeLine.match(/F\d+/g) ?? null);   // 자리표시자면 전부다
+  return { start, goal, scope, age: daysSince(start) };                    // 반복의 사실과 나이
 }
 
 /**
@@ -119,9 +123,9 @@ export function readIteration(root) {
  */
 export function briefLines(n) {
   return [
-    `[harness] 지금 할 활동: ${n.activity} — ${n.why}`,
-    ...(n.todo[0] ? [`[harness] 할 일: ${n.todo[0]}`] : []),
-    '[harness] 한 번에 한 활동. 활동을 바꿀 때 STATUS.md 를 쓰고 /clear. 자세히: node "$HARNESS_HOME/scripts/next.mjs"',
+    `[harness] 지금 할 활동: ${n.activity} — ${n.why}`,                    // 무엇을 왜
+    ...(n.todo[0] ? [`[harness] 할 일: ${n.todo[0]}`] : []),               // 첫 할 일 (있으면)
+    '[harness] 한 번에 한 활동. 활동을 바꿀 때 STATUS.md 를 쓰고 /clear. 자세히: node "$HARNESS_HOME/scripts/next.mjs"',   // 규칙 한 줄(D12)
   ];
 }
 
@@ -133,22 +137,25 @@ export function briefLines(n) {
  *   1. 반복이 없다 · 목표를 못 읽었다          → 기획 (반복을 연다)
  *   2. PRD 가 없다 · PRD·C4 에 채울 칸이 남았다 → 기획 (D7)
  *   3. 이번 반복의 기능이 PRD 에 없다 · 판정 명령이 없다 → 기획 (끝을 정한다)
- *   4. 지금 코드에서 판정이 실패했다            → 구현 (고친다)
- *   5. 판정이 한 번도 안 돌았다                → 구현 (만든다)
- *   6. 판정 뒤로 코드가 바뀌었다               → QA (다시 판정)
- *   7. 전부 지금 코드에서 통과 · 커밋 안 된 변경 → 문서화 (STATUS 고치고 커밋)
- *   8. 전부 통과 · 깨끗하다                    → 회고 (반복을 닫는다)
+ *   4. 판정 기록이 **하나도** 없다              → QA (먼저 판정해서 안다 · D24)
+ *   5. 지금 코드에서 판정이 실패했다            → 구현 (고친다)
+ *   6. 판정이 한 번도 안 돌았다                → 구현 (만든다)
+ *   7. 판정 뒤로 코드가 바뀌었다               → QA (다시 판정)
+ *   8. 전부 지금 코드에서 통과 · 커밋 안 된 변경 → 문서화 (STATUS 고치고 커밋)
+ *   9. 전부 통과 · 깨끗하다                    → 회고 (반복을 닫는다)
  *
- * 실패(4)를 새 기능(5)보다 앞에 둔다 — 깨진 것을 두고 다음 것을 짓지 않는다.
+ * 실패(5)를 새 기능(6)보다 앞에 둔다 — 깨진 것을 두고 다음 것을 짓지 않는다.
  *
  * @returns {{cannot:string}|{activity:string, why:string, todo:string[], features:object[], iteration:object, open:object}}
  */
 export function nextActivity(root) {
-  const iteration = readIteration(root);
-  const open = readOpenLedger(root);
-  const result = (activity, why, todo, features = []) => ({ activity, why, todo, features, iteration, open });
+  // 반복과 미결 등록부를 읽는다. 결과마다 같이 실어 보낸다.
+  const iteration = readIteration(root);                                   // 이번 반복의 사실
+  const open = readOpenLedger(root);                                       // 열린 질문 수
+  const result = (activity, why, todo, features = []) => ({ activity, why, todo, features, iteration, open });   // 답의 모양
 
-  if (iteration.error) return { cannot: `STATUS.md 를 읽지 못했다 — ${iteration.error}` };
+  // 1. 반복이 없거나 못 읽었다 → 기획. 무엇을 끝내려는지 정해진 것이 없다.
+  if (iteration.error) return { cannot: `STATUS.md 를 읽지 못했다 — ${iteration.error}` };   // 못 읽은 것은 계산 불가
   if (iteration.missing) {
     return result('기획', '「이번 반복」 이 없다 — 무엇을 끝내려는지 정해진 것이 없다',
       ['STATUS.md 에 「이번 반복」 을 연다 — 시작일, 끝났을 때 판정할 수 있는 목표 한 줄']);
@@ -158,56 +165,60 @@ export function nextActivity(root) {
       ['`- 시작: YYYY-MM-DD` 와 `- 목표: …` 줄을 맞춘다']);
   }
 
-  const prdPath = join(root, 'PRD.md');
+  // 2. PRD 가 없거나 PRD·C4 에 채울 칸이 남았다 → 기획(D7).
+  const prdPath = join(root, 'PRD.md');                                    // 요구 문서
   if (!existsSync(prdPath)) return result('기획', 'PRD.md 가 없다', ['무엇을 왜 만드는지와 기능 표를 쓴다']);
-  let prd;
+  let prd;                                                                 // PRD 본문
   try { prd = readFileSync(prdPath, 'utf8'); } catch (error) { return { cannot: `PRD.md 를 읽지 못했다 — ${error}` }; }
 
-  const unfilled = [];
+  const unfilled = [];                                                     // 「채울 것」 이 남은 문서들
   for (const name of ['PRD.md', 'ARCHITECTURE.md']) {
-    const p = join(root, name);
-    if (!existsSync(p)) continue;
+    const p = join(root, name);                                            // 그 문서
+    if (!existsSync(p)) continue;                                          // 없으면 셀 것이 없다
     try {
-      const n = (readFileSync(p, 'utf8').replace(/<!--[\s\S]*?-->/g, '').match(UNFILLED) ?? []).length;
-      if (n > 0) unfilled.push(`${name} ${n}칸`);
-    } catch { unfilled.push(`${name} (못 읽음)`); }
+      const n = (readFileSync(p, 'utf8').replace(/<!--[\s\S]*?-->/g, '').match(UNFILLED) ?? []).length;   // 주석 밖의 빈 칸 수
+      if (n > 0) unfilled.push(`${name} ${n}칸`);                          // 남았으면 적는다
+    } catch { unfilled.push(`${name} (못 읽음)`); }                        // 못 읽은 것도 남은 것으로
   }
   if (unfilled.length > 0) {
     return result('기획', `채우지 않은 칸이 있다 — ${unfilled.join(' · ')}`,
       ['PRD → ARCHITECTURE 순서로 채운다. 채우기 전에는 첫 src/ 커밋이 막힌다(하네스 D7)']);
   }
 
-  const all = parseFeatures(prd);
+  // 3. 이번 반복의 기능이 PRD 에 없거나 판정 명령이 없다 → 기획. 끝을 모르는 채 시작하지 않는다.
+  const all = parseFeatures(prd);                                          // PRD 의 기능 표
   if (all.length === 0) return result('기획', 'PRD 「핵심 기능」 표가 비었다', ['기능과 그 판정 명령을 한 줄 이상 쓴다']);
 
-  const ids = iteration.scope ?? all.map((f) => f.id);
-  const missing = ids.filter((id) => !all.some((f) => f.id === id));
+  const ids = iteration.scope ?? all.map((f) => f.id);                     // 이번 반복의 기능 (줄이 없으면 전부)
+  const missing = ids.filter((id) => !all.some((f) => f.id === id));       // 반복이 말하는데 PRD 에 없는 기능
   if (missing.length > 0) {
     return result('기획', `이번 반복의 기능이 PRD 에 없다 — ${missing.join(', ')}`, ['PRD 기능 표에 그 줄을 쓰거나 「이번 반복」 의 기능 줄을 고친다']);
   }
-  const scoped = all.filter((f) => ids.includes(f.id));
-  const noCmd = scoped.filter((f) => !f.command).map((f) => f.id);
+  const scoped = all.filter((f) => ids.includes(f.id));                    // 이번 반복의 기능들
+  const noCmd = scoped.filter((f) => !f.command).map((f) => f.id);         // 판정 명령이 없는 것
   if (noCmd.length > 0) {
     return result('기획', `판정 명령이 없는 기능 — ${noCmd.join(', ')}. 끝을 모르는 채 시작하지 않는다`,
       ['PRD 「완료 판정」 칸에 실행 가능한 명령을 백틱으로 쓴다']);
   }
 
-  const s = stateDir(root);
+  // 여기서부터는 판정 기록과 지금 코드를 맞대 본다.
+  const s = stateDir(root);                                                // `<git-dir>/harness`
   if (!s.ok) return { cannot: `git 상태 디렉터리를 찾지 못했다 — ${s.reason}` };
-  const cur = worktreeTree(root);
+  const cur = worktreeTree(root);                                          // 지금 워킹트리의 해시
   if (!cur.ok) return { cannot: `워킹트리를 해시하지 못했다 — ${cur.reason}` };
-  const runs = readRuns(s.dir);
+  const runs = readRuns(s.dir);                                            // 이 워크트리의 판정 기록 전부
 
+  // 기능마다 상태를 매긴다 — 지금 코드에서 통과/실패, 예전에만 돌았다, 한 번도 안 돌았다.
   const features = scoped.map((f) => {
-    const mine = runs.filter((r) => r.feature === f.id);
-    const here = mine.filter((r) => r.tree === cur.tree).pop();
-    const state = here ? (here.exit === 0 ? '통과' : '실패') : (mine.length > 0 ? '다시 판정' : '새로');
-    return { id: f.id, command: f.command, state };
+    const mine = runs.filter((r) => r.feature === f.id);                   // 이 기능의 기록
+    const here = mine.filter((r) => r.tree === cur.tree).pop();            // 그중 지금 코드에서 돈 마지막 것
+    const state = here ? (here.exit === 0 ? '통과' : '실패') : (mine.length > 0 ? '다시 판정' : '새로');   // 상태
+    return { id: f.id, command: f.command, state };                        // 기능 · 명령 · 상태
   });
-  const by = (st) => features.filter((f) => f.state === st).map((f) => f.id);
-  const done = (id) => `node "$HARNESS_HOME/scripts/done.mjs" ${id}`;
+  const by = (st) => features.filter((f) => f.state === st).map((f) => f.id);   // 그 상태인 기능 번호들
+  const done = (id) => `node "$HARNESS_HOME/scripts/done.mjs" ${id}`;      // 판정을 돌리는 명령
 
-  // 판정 기록이 **하나도 없으면** 「새로」 를 믿지 않는다. 기록은 커밋되지 않는다
+  // 4. 판정 기록이 **하나도 없으면** 「새로」 를 믿지 않는다. 기록은 커밋되지 않는다
   // (`.git/harness/`) — 새 기계·새 클론에서는 다 만든 기능도 "한 번도 안 돈" 것으로
   // 보인다. 실제로 그랬다(2026-10-01, 기계를 옮기자 F1~F6 전부 「새로」). 만들었는지
   // 모르는 채 구현을 시키지 않고, 먼저 판정해서 **지금 상태를 안다.** 판정은 싸다.
@@ -217,23 +228,29 @@ export function nextActivity(root) {
        '기록은 커밋되지 않는다(.git/harness/). 새 기계·새 클론이면 이것이 첫 할 일이다'], features);
   }
 
+  // 5. 지금 코드에서 실패한 판정 → 구현(고친다). 깨진 것을 두고 다음 것을 짓지 않는다.
   if (by('실패').length > 0) {
-    const f = by('실패');
+    const f = by('실패');                                                  // 실패한 기능들
     return result('구현', `지금 코드에서 판정이 실패했다 — ${f.join(', ')}`,
       [`고친 뒤 ${done(f[0])}`, '판정 명령이나 PRD 판정 칸을 고쳐 통과시키지 않는다 — 그건 목표를 줄인 것이다'], features);
   }
+
+  // 6. 한 번도 안 돈 기능 → 구현(만든다).
   if (by('새로').length > 0) {
-    const f = by('새로');
+    const f = by('새로');                                                  // 새 기능들
     return result('구현', `판정이 한 번도 안 돈 기능 — ${f.join(', ')}`,
       [`${f[0]} 을 만든다. 끝났다고 말하기 전에 ${done(f[0])}`,
        '만들다 기획이 틀려 보이면 PRD 를 고치지 말고 decisions/OPEN.md 에 한 줄'], features);
   }
+
+  // 7. 판정 뒤로 코드가 바뀌었다 → QA(다시 판정).
   if (by('다시 판정').length > 0) {
-    const f = by('다시 판정');
+    const f = by('다시 판정');                                             // 다시 재야 할 기능들
     return result('QA', `판정 뒤로 코드가 바뀌었다 — ${f.join(', ')}`, f.map(done), features);
   }
 
-  const dirty = git(root, ['status', '--porcelain']);
+  // 8·9. 전부 지금 코드에서 통과 — 커밋 안 된 변경이 있으면 문서화, 깨끗하면 회고.
+  const dirty = git(root, ['status', '--porcelain']);                      // 커밋 안 된 변경
   if (!dirty.ok) return { cannot: `git status 를 읽지 못했다 — ${dirty.reason}` };
   if (dirty.stdout.trim()) {
     return result('문서화', '이번 반복의 기능이 지금 코드에서 전부 통과했다 — 커밋 안 된 변경이 있다',
