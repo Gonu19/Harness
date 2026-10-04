@@ -45,7 +45,7 @@ git 쪽은 남의 훅이 있으면 **거부하고 멈춘다**(exit 1) — 파일
 
 | 증상 | 진짜 원인 |
 |---|---|
-| 게이트가 낡은 크기를 잰다 | PreToolUse 는 **명령 전체**를 막는다. `git add && git commit` 이면 `add` 가 안 돌아 직전 인덱스를 잰다. **`add` 를 따로 불러라** |
+| 결정 문서의 오타·해시만 고쳐도 커밋이 막힌다 | OPEN 동반 게이트는 `decisions/` 의 변경이면 다 켜진다. `OPEN.md` 에 주석 한 줄로 사유를 남긴다 |
 | 저장소를 옮긴 뒤 커밋이 `Cannot find module` 로 막힌다 | `.git/hooks` 가 옛 절대 경로를 가리킨다. `node adapters/git/install.mjs .` 를 다시 |
 | `git checkout -- <경로>` 가 원상복구가 아니다 | **인덱스에서** 복원한다. `HEAD` 를 명시해라 |
 
