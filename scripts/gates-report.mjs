@@ -450,8 +450,25 @@ const askRules = settingsFiles.flatMap((p) => {
   return Array.isArray(r.data?.permissions?.ask) ? r.data.permissions.ask : [];
 });
 console.log(askRules.length > 0
-  ? `권한   되돌리기 어려운 명령에 묻는 규칙 ${askRules.length}줄${askRules.some((a) => /git push/.test(a)) ? '' : ' — git push 는 없다'}\n`
-  : '권한   묻는 규칙(permissions.ask)이 없다 — git push · reset --hard 도 묻지 않고 돈다\n');
+  ? `권한   되돌리기 어려운 명령에 묻는 규칙 ${askRules.length}줄${askRules.some((a) => /git push/.test(a)) ? '' : ' — git push 는 없다'}`
+  : '권한   묻는 규칙(permissions.ask)이 없다 — git push · reset --hard 도 묻지 않고 돈다');
+
+// 실행 격리(D26) — 하네스는 만들지 않고, Claude Code 샌드박스가 **켜졌는지·도는지**를 말한다.
+// 샌드박스는 셸 명령과 그 자식(판정 명령의 테스트 포함)을 가둔다. 그런데 네이티브 Windows 에서는
+// **돌지 않고, 기본값으로는 알리지도 않는다**(공식 문서). 켜 둔 줄 알고 격리를 믿는 것이
+// 이 하네스가 없애려는 "있다고 믿는 꺼진 게이트" 다. 막지 않는다 — 보여 준다.
+{
+  const sandboxOn = settingsFiles.some((p) => readJson(p).data?.sandbox?.enabled === true);   // 어느 설정에서든 켰나
+  const strict = settingsFiles.some((p) => readJson(p).data?.sandbox?.failIfUnavailable === true);   // 못 돌면 멈추게 했나
+  if (!sandboxOn) {
+    console.log('격리   샌드박스 꺼짐 — 셸 명령·테스트가 이 기계에서 격리 없이 돈다 (켜는 법: docs/이식-절차.md)\n');
+  } else if (process.platform === 'win32' && !strict) {
+    console.log('격리   ★ 샌드박스를 켰지만 네이티브 Windows 에서는 **돌지 않는다** — 명령이 격리 없이 돈다.\n' +
+      '         Claude Code 는 알리지 않는다. WSL2 에서 띄우거나 sandbox.failIfUnavailable 로 멈추게 하라\n');
+  } else {
+    console.log(`격리   샌드박스 켜짐 — 셸 명령과 그 자식(판정 명령 포함)이 갇힌다${strict ? ' · 못 돌면 멈춘다' : ''}\n`);
+  }
+}
 
 console.log(`${pad('활동', 8)}${pad('게이트', 26)}에이전트 git  상태`);
 console.log('─'.repeat(66));

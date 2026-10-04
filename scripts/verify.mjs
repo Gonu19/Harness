@@ -26,7 +26,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, copyFileSync, chmodSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -1465,6 +1465,19 @@ function verifyGatesReport() {
       asked.out.slice(0, 400));
     rmSync(join(root, '.claude', 'settings.json'), { force: true });
 
+    // D26 — 샌드박스가 켜졌는지·**도는지**를 말한다. 막지 않는다.
+    record(G, '샌드박스가 꺼져 있으면 그렇다고 말한다', 'pass', alive.out.includes('샌드박스 꺼짐'), alive.out.slice(0, 500));
+    writeFileSync(join(root, '.claude', 'settings.json'), JSON.stringify({ sandbox: { enabled: true } }));   // 켠다
+    const boxed = runScript(script, [root], { env: wired.env });                                              // 다시 본다
+    rmSync(join(root, '.claude', 'settings.json'), { force: true });                                          // 다른 사례에 새지 않게
+    if (process.platform === 'win32') {
+      // 네이티브 Windows 에서는 켜도 안 돈다 — 그게 조용하면 격리를 믿게 된다.
+      record(G, '샌드박스를 켰어도 Windows 에서는 안 돈다고 ★ 로 말한다', 'block',
+        boxed.code === 0 && boxed.out.includes('돌지 않는다'), boxed.out.slice(0, 500));
+    } else {
+      record(G, '샌드박스를 켜면 켜졌다고 말한다', 'pass', boxed.out.includes('샌드박스 켜짐'), boxed.out.slice(0, 500));
+    }
+
     // 짝 — 두 계층이 다 살면 이 경고가 **없어야** 한다. 안 그러면 늘 뜨는 잔소리고,
     // 늘 뜨는 경고는 안 읽힌다.
     // **이 저장소(REPO)로 재면 안 된다** — 결과가 이 체크아웃에 git 훅이 깔렸는지에
@@ -2081,8 +2094,30 @@ function verifyRecovery() {
     }
     const onHook = runHook(HOOK.stop, '{ 깨진', root);
     record(R, '스위치를 지우면 다시 막는다', 'block', onHook.code === 2, `exit=${onHook.code}`);
+
+    // --- 워크트리 (D26) ---
+    // 하네스는 격리를 만들지 않는다. 대신 작업을 워크트리로 나누면 판정 기록과 복구점이
+    // **워크트리마다 따로**여야 한다 — 한 작업의 통과가 다른 작업의 복구점을 덮으면 안 된다.
+    const wt = `${root}-wt`;                                                                  // 두 번째 워크트리 자리
+    git(root, ['worktree', 'add', '-q', '--detach', wt]);                                     // 같은 저장소의 두 번째 작업 폴더
+    prd('node -e "process.exit(0)"');                                                        // 메인: 통과하는 판정
+    const mainGreenBefore = git(root, ['rev-parse', 'refs/worktree/harness/green']).stdout.trim();   // 메인의 복구점
+    writeFileSync(join(wt, 'PRD.md'), readFileSync(join(root, 'PRD.md'), 'utf8'));          // 워크트리에도 같은 PRD
+    writeFileSync(join(wt, 'wt-only.js'), '워크트리에서만\n');                               // 워크트리에만 있는 변경
+    const wtRun = runScript(done, ['F1', wt]);                                               // 워크트리에서 판정
+    const wtGreen = git(wt, ['rev-parse', 'refs/worktree/harness/green']).stdout.trim();     // 워크트리의 복구점
+    const mainGreenAfter = git(root, ['rev-parse', 'refs/worktree/harness/green']).stdout.trim();    // 메인의 복구점 다시
+    record(R, '워크트리의 판정은 그 워크트리의 복구점만 옮긴다', 'pass',
+      wtRun.code === 0 && wtGreen && wtGreen !== mainGreenAfter && mainGreenAfter === mainGreenBefore,
+      `wt=${wtGreen} main전=${mainGreenBefore} main후=${mainGreenAfter}`);
+    const wtLog = git(wt, ['rev-parse', '--git-path', 'harness']).stdout.trim();             // 워크트리의 기록 자리
+    const mainLog = git(root, ['rev-parse', '--git-path', 'harness']).stdout.trim();         // 메인의 기록 자리
+    record(R, '판정 기록도 워크트리마다 따로다', 'block', resolve(wt, wtLog) !== resolve(root, mainLog),
+      `wt=${wtLog} main=${mainLog}`);
+    git(root, ['worktree', 'remove', '--force', wt]);                                        // 치운다
   } finally {
     rmSync(root, { recursive: true, force: true });
+    rmSync(`${root}-wt`, { recursive: true, force: true });
   }
 }
 
