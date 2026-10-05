@@ -251,20 +251,11 @@ const docs = {
   'AGENTS.md': existsSync(join(target, 'AGENTS.md')),
   'CLAUDE.md → AGENTS.md': pointsToAgents(join(target, 'CLAUDE.md')),
   'GEMINI.md → AGENTS.md': pointsToAgents(join(target, 'GEMINI.md')),
-  '.cursor/rules → AGENTS.md': cursorPoints(join(target, '.cursor', 'rules')),
 };
 
 function pointsToAgents(path) {
   if (!existsSync(path)) return false;
   try { return /AGENTS\.md/.test(readFileSync(path, 'utf8')); } catch { return false; }
-}
-function cursorPoints(dir) {
-  if (!existsSync(dir)) return false;
-  try {
-    return readdirSync(dir).some((f) => {
-      try { return /AGENTS\.md/.test(readFileSync(join(dir, f), 'utf8')); } catch { return false; }
-    });
-  } catch { return false; }
 }
 function dirHas(root, re) {
   // 얕게만 훑는다. 깊이 파면 node_modules 에서 시간을 태운다.

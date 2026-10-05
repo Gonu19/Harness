@@ -20,7 +20,7 @@
 | 아직 정하지 못한 것 | [decisions/OPEN.md](decisions/OPEN.md) |
 | 지난 반복에서 배운 것 | `git log --grep '^회고:'` |
 
-`AGENTS.md` · `CLAUDE.md` · `GEMINI.md` · `.claude/` · `.cursor/` 는 AI 코딩
+`AGENTS.md` · `CLAUDE.md` · `GEMINI.md` · `.claude/` 는 AI 코딩
 에이전트가 읽는 작업 규칙이다. 프로젝트를 이해하는 데 읽을 필요는 없다.
 
 ## 커밋이 막힐 수 있다

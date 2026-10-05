@@ -7,7 +7,7 @@ paths:
 
 `AGENTS.md` 에서 내려온 규칙이다. 문서·결정을 건드릴 때만 로드된다.
 
-<!-- `paths:` 조건부 로드는 Claude Code 기능이다. Codex·Gemini·Cursor 는
+<!-- `paths:` 조건부 로드는 Claude Code 기능이다. Codex·Gemini 는
      AGENTS.md 만 읽으므로, 이 파일은 AGENTS.md 에 경로로 열거돼 있어야 한다.
      규칙이 사라지는 게 아니라 덜 최적화될 뿐이어야 한다. -->
 

@@ -18,7 +18,7 @@
 C4Context
   title Harness — 컨텍스트
   Person(dev, "개발자", "하네스를 붙이고, 막힌 것을 본다")
-  System_Ext(agent, "코딩 에이전트", "Claude Code · Codex · Gemini · Cursor")
+  System_Ext(agent, "코딩 에이전트", "Claude Code · Codex · Gemini")
   System(harness, "Harness", "워크플로우 — 사이클 안내 · 가드레일(게이트) · 이식 · 반복")
   System_Ext(repo, "대상 프로젝트", "git 저장소")
   Rel(dev, harness, "이식하고 판정을 읽는다")

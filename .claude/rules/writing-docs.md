@@ -58,6 +58,6 @@ PRD·ARCHITECTURE 는 자라야 하는 문서라 없다(`D10`).
 
 ## `.claude/rules/` 로 내려보낼 때 주의
 
-`paths:` 조건부 로드는 **Claude Code 기능이다.** Codex·Gemini·Cursor 는
+`paths:` 조건부 로드는 **Claude Code 기능이다.** Codex·Gemini 는
 `AGENTS.md` 만 읽는다. 그래서 내려보낸 규칙 파일은 `AGENTS.md` 에 **경로로
 한 줄 열거**해 둔다. 규칙이 사라지는 게 아니라 덜 최적화될 뿐이어야 한다.

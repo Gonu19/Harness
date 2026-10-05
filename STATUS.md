@@ -32,23 +32,22 @@
 `apply-template` · **두 계층 `install`** · `gates-report` · `/harness-init`.
 절차는 `docs/이식-절차.md`. 이식본은 하네스를 `$HARNESS_HOME` 으로 부른다.
 
-## 사이클 — 이끌고, 지키고, 남긴다 (`D19`)
-
-**이끈다** — `next` 가 사실에서 다음 활동을 계산하고 세션 시작에 알린다(`D20`).
-**지킨다** — 구현 전 PRD·C4(`D7`), 완료 판정 `done.mjs`(`D8`·`D11`), 위험 명령 `ask`(`D13`).
-**남긴다** — 반복·회고(`D5`), 차단 기록(`D14`), 비상 스위치·복구점(`D15`·`D16`).
-무엇이 왜인지는 `ls decisions/`.
+`/harness-init` 첫 실제 이식 — 2026-10-05, `C:\Inbox\project\Budget`.
+사이클(이끈다·지킨다·남긴다)이 무엇이 왜인지는 `PRD.md` 와 `ls decisions/`.
 
 ## 다음
 
-`node scripts/next.mjs`. 09-23 반복은 회고로 닫혔다(`git log --grep '^회고:' -1`) — 다음 목표 대기.
+`node scripts/next.mjs`. 반복은 닫혔다. 파일럿 `C:\Inbox\project\Budget`(TS 가계부) 구현이 끝나면
+거기서 나온 결함을 모아 고친다 — 사람이 정한 순서다.
 
 ## 막힌 것 · 미확인
 
 - **실제 Gradle 미검증.** 스텁으로 태스크 분기와 종료 코드까지. 실제 tsc 는
   `HARNESS_REAL_TSC` 를 주면 `verify` 가 돌린다 — 없으면 건너뜀을 찍는다
-- **`/harness-init` 은 아직 안 돌았다.** 스킬은 회귀로 검증할 수 없다 —
-  첫 실제 온보딩이 판정이다
+- **파일럿 이식(10-05)에서 나온 결함 — 미룸.** ① `gates-report` 스택 id `node-ts` ≠
+  `editcheck` 의 `typescript` → TS 저장소마다 tsc 게이트 ✗·exit 1 ② `guard-migrations` 가
+  커밋 메시지 속 경로 글자에 막는다 ③ 새 저장소에서 `next` 가 「QA」(D24 가 새 클론과 못 가름)
+  ④ AGENTS 템플릿이 예산을 거의 다 써 프로젝트 내용 자리가 없다
 - **편집 시 알림(`D27`)이 모델에 닿는지 못 봤다.** `install --apply` 뒤 새 세션에서
   PRD 빈 칸이 있는 저장소의 `src/` 를 고쳐 본다. 안 닿으면 훅을 지운다
 - **도구 계층이 못 읽는 커밋이 둘 남았다** — 스크립트 파일 안의 커밋, 값을 모르는

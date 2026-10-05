@@ -57,7 +57,6 @@ const FILES = [   // push 로 --with 항목이 붙는다. const 라도 배열 �
   { from: 'PRD.md.tpl', to: 'PRD.md', what: '무엇을 왜 — 요구·품질 목표·제약의 원천' },
   { from: 'ARCHITECTURE.md.tpl', to: 'ARCHITECTURE.md', what: '지금 구조 — C4 L1·L2' },
   { from: 'RUNBOOK.md.tpl', to: 'RUNBOOK.md', what: '명령' },
-  { from: '.cursor/rules/harness.mdc.tpl', to: '.cursor/rules/harness.mdc', what: 'Cursor 포인터' },
   { from: '.claude/rules/decisions.md.tpl', to: '.claude/rules/decisions.md', what: '조건부 규칙 — 문서' },
   { from: '.claude/rules/verification.md.tpl', to: '.claude/rules/verification.md', what: '조건부 규칙 — 검증' },
   { from: '.claude/rules/cycle.md.tpl', to: '.claude/rules/cycle.md', what: '조건부 규칙 — 활동·탐색·서브에이전트' },
