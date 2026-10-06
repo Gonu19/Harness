@@ -54,7 +54,8 @@ const gitDir = resolve(target, rev.stdout.trim());
 // 게이트 부재가 그대로 숨는다.
 const STACKS = [
   { id: 'java-gradle', label: 'Java / Gradle', markers: ['gradlew', 'gradlew.bat', 'settings.gradle', 'settings.gradle.kts', 'build.gradle', 'build.gradle.kts'] },
-  { id: 'node-ts', label: 'TypeScript', markers: ['tsconfig.json'] },
+  // id 는 `core/editcheck.mjs` 의 HANDLERS 와 **같아야** 한다 — 다르면 있는 게이트를 「없다 ✗」 로 센다(파일럿 결함 ①).
+  { id: 'typescript', label: 'TypeScript', markers: ['tsconfig.json'] },
   { id: 'node', label: 'Node', markers: ['package.json'] },
   { id: 'python', label: 'Python', markers: ['pyproject.toml', 'setup.py', 'requirements.txt'] },
 ];
@@ -86,11 +87,25 @@ const noBuildDeclared = declared.stack === 'none';
  * 저장소(`app/`·`lib/`·`packages/`)가 정확히 그렇다 — 오류 없이 조용하다.
  */
 const sourceDirsPresent = gatesDecl.source.filter((p) => existsSync(join(target, p)));
+
+// 구현 경로 밖에 이미 있는 코드 파일 — 기본값 `src/` 가 없을 때 **경고할지 가르는 사실**이다.
+// 코드가 다른 곳(`app/`)에 있으면 게이트가 조용히 빠지는 중이다. 코드가 아직 하나도 없으면
+// 첫날일 뿐이다 — 그때 「선언하라」 고 하면 사람이 엉뚱한 경로를 적는다(파일럿 결함 ⑦).
+const CODE_FILE = /\.(m?[jt]sx?|cjs|py|java|kt|go|rs|cs|rb|php|swift|c|cc|cpp|h)$/i;
+const strayCode = noBuildDeclared || sourceDirsPresent.length > 0 || gatesDecl.declared.source ? []
+  : (spawnSync('git', ['-C', target, 'ls-files', '-co', '--exclude-standard', '-z'],
+      { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 }).stdout ?? '')   // 추적·미추적 파일(무시 제외)
+      .split('\0').filter((f) => CODE_FILE.test(f));                                       // 그중 코드 파일
+
 const sourceNote = noBuildDeclared || sourceDirsPresent.length > 0 ? ''
   : gatesDecl.declared.source
     ? `**선언한 구현 경로(${gatesDecl.source.join(' · ')})가 하나도 없다** — 구현 커밋에 이 게이트가 안 걸린다`
-    : `**구현 경로 기본값(${gatesDecl.source.join(' · ')})이 이 저장소에 없다** — 구현 커밋에 이 게이트가 안 걸린다.\n` +
-      `          .claude/harness-gates.json 에 {"source": ["app/", …]} 를 선언하라`;
+    : strayCode.length > 0
+      ? `**구현 경로 기본값(${gatesDecl.source.join(' · ')})이 이 저장소에 없다** — 구현 커밋에 이 게이트가 안 걸린다.\n` +
+        `          코드가 다른 곳에 있다: ${strayCode.slice(0, 3).join(' · ')}${strayCode.length > 3 ? ' …' : ''}\n` +
+        `          .claude/harness-gates.json 에 {"source": ["app/", …]} 를 선언하라`
+      : `구현 경로 기본값(${gatesDecl.source.join(' · ')})이 아직 없다 — 첫 구현 전이면 정상이다. ` +
+        `다른 곳에 둘 거면 .claude/harness-gates.json 에 선언`;
 
 /*
  * `phase` 선언은 **없앴다.** 한때 `{ "phase": "planning" }` 이 있었는데,

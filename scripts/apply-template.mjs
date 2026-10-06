@@ -196,6 +196,22 @@ if (ignores.length > 0) {
   }
 }
 
+// --- .gitattributes — **없을 때만** 놓는다 ------------------------------------
+//
+// 줄바꿈은 프로젝트의 결정이다. 이미 있으면 그 프로젝트가 정한 것이라 손대지 않고, 거부로도
+// 세지 않는다 — 거부는 적용을 멈추게 하는데, 남의 줄바꿈 규칙은 멈출 이유가 아니다.
+// 없으면 LF 로 고정한다(파일럿 결함 ⑧: autocrlf 경고가 커밋 출력의 절반을 덮었다).
+{
+  const dst = join(target, '.gitattributes');                                      // 이식본의 줄바꿈 규칙
+  if (existsSync(dst)) {
+    console.log('  둠    .gitattributes  ← 이미 있다 — 그 프로젝트의 줄바꿈 규칙이다');
+  } else {
+    if (!dryRun) writeFileSync(dst, readFileSync(join(TPL, '.gitattributes.tpl'), 'utf8'), 'utf8');   // 템플릿 그대로
+    console.log(`  ${dryRun ? '놓을것' : '놓음'}  .gitattributes  ← 줄바꿈을 LF 로 고정 (없을 때만)`);
+    placed += 1;
+  }
+}
+
 console.log(`\n${dryRun ? '놓을 것' : '놓음'} ${placed} · 이미 같음 ${same} · 거부 ${refused.length}` +
             (ignores.length > 0 ? ` · .gitignore 덧붙임 ${appended}줄` : ''));
 

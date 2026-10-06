@@ -14,9 +14,31 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseFeatures, worktreeTree, stateDir, readRuns } from './done.mjs';
+import { parseFeatures, worktreeTree, stateDir, readRuns, sameCode } from './done.mjs';
 import { UNFILLED } from './commit.mjs';
 import { git } from './git.mjs';
+import { loadGates } from './gates.mjs';
+
+/**
+ * 구현 경로(`harness-gates.json` 의 `source`, 기본 `src/`)를 건드린 커밋이 하나라도 있나.
+ *
+ * 판정 기록이 없을 때 **새 프로젝트**와 **새 클론**을 가르는 사실이다(파일럿 결함 ④).
+ * 둘 다 기록이 없지만(기록은 커밋되지 않는다), 새 클론에는 구현 커밋이 있다.
+ * 커밋이 하나도 없는 저장소는 「없다」 다 — 못 읽은 것이 아니다.
+ *
+ * @returns {{yes:boolean}|{cannot:string}}
+ */
+export function sourceCommitted(root) {
+  // 구현 경로를 읽는다 — 선언이 깨졌으면 추측하지 않는다.
+  const gates = loadGates(root);                                             // 경로 선언
+  if (gates.error) return { cannot: `게이트 선언 파일을 읽지 못했다 — ${gates.error}` };
+
+  // 커밋이 아예 없으면 구현 커밋도 없다. 있으면 그 경로를 건드린 마지막 커밋을 찾는다.
+  if (!git(root, ['rev-parse', '--verify', '-q', 'HEAD']).ok) return { yes: false };   // 첫 커밋 전
+  const log = git(root, ['log', '-1', '--format=%H', '--', ...gates.source]);         // 구현 경로를 건드린 커밋
+  if (!log.ok) return { cannot: `git log 를 읽지 못했다 — ${log.reason}` };
+  return { yes: log.stdout.trim() !== '' };                                  // 하나라도 있으면 만든 것이 있다
+}
 
 /**
  * `YYYY-MM-DD` 로부터 **현지 달력으로** 며칠 지났나.
@@ -141,7 +163,8 @@ export function briefLines(n) {
  *   1. 반복이 없다 · 목표를 못 읽었다          → 기획 (반복을 연다)
  *   2. PRD 가 없다 · PRD·C4 에 채울 칸이 남았다 → 기획 (D7)
  *   3. 이번 반복의 기능이 PRD 에 없다 · 판정 명령이 없다 → 기획 (끝을 정한다)
- *   4. 판정 기록이 **하나도** 없다              → QA (먼저 판정해서 안다 · D24)
+ *   4. 판정 기록이 **하나도** 없고 구현 커밋은 있다 → QA (새 클론 · 먼저 판정해서 안다 · D24)
+ *      구현 커밋도 없으면 새 프로젝트 — 6 으로 흘러간다
  *   5. 지금 코드에서 판정이 실패했다            → 구현 (고친다)
  *   6. 판정이 한 번도 안 돌았다                → 구현 (만든다)
  *   7. 판정 뒤로 코드가 바뀌었다               → QA (다시 판정)
@@ -221,7 +244,7 @@ export function nextActivity(root) {
   // 기능마다 상태를 매긴다 — 지금 코드에서 통과/실패, 예전에만 돌았다, 한 번도 안 돌았다.
   const features = scoped.map((f) => {
     const mine = runs.filter((r) => r.feature === f.id);                   // 이 기능의 기록
-    const here = mine.filter((r) => r.tree === cur.tree).pop();            // 그중 지금 코드에서 돈 마지막 것
+    const here = mine.filter((r) => sameCode(r, cur)).pop();               // 그중 지금 코드에서 돈 마지막 것 — 문서만 다른 것은 같은 코드
     const state = here ? (here.exit === 0 ? '통과' : '실패') : (mine.length > 0 ? '다시 판정' : '새로');   // 상태
     return { id: f.id, command: f.command, state };                        // 기능 · 명령 · 상태
   });
@@ -232,7 +255,12 @@ export function nextActivity(root) {
   // (`.git/harness/`) — 새 기계·새 클론에서는 다 만든 기능도 "한 번도 안 돈" 것으로
   // 보인다. 실제로 그랬다(2026-10-01, 기계를 옮기자 F1~F6 전부 「새로」). 만들었는지
   // 모르는 채 구현을 시키지 않고, 먼저 판정해서 **지금 상태를 안다.** 판정은 싸다.
-  if (runs.length === 0 && by('새로').length > 0) {
+  //
+  // 단 **구현 커밋이 한 번도 없으면** 새 프로젝트다 — 모를 것이 없다. 아래 6(구현)으로 흘려
+  // 보낸다(파일럿 결함 ④: 테스트 파일 하나 없는 첫날에 「QA」 를 말했다).
+  const built = runs.length === 0 && by('새로').length > 0 ? sourceCommitted(root) : null;   // 기록이 없을 때만 묻는다
+  if (built?.cannot) return { cannot: built.cannot };                     // 못 읽었으면 계산 불가
+  if (built?.yes) {
     return result('QA', '이 저장소(이 기계)에 판정 기록이 없다 — 만든 기능인지 아직 모른다',
       [...by('새로').map(done),                                                       // 범위의 기능을 전부 한 번씩
        '기록은 커밋되지 않는다(.git/harness/). 새 기계·새 클론이면 이것이 첫 할 일이다'], features);

@@ -30,8 +30,10 @@ export const KEYS = [
   { key: '경로:', question: '이 단언이 검증 대상 말고 다른 경로로도 만족되는가?' },
 ];
 
-const DEFAULT_BUDGETS = {
-  'AGENTS.md': 6144,
+// 템플릿의 `.claude/harness-budgets.json` 과 **같은 값**이어야 한다 — 다르면 예산 파일이 없는
+// 저장소와 있는 저장소의 한도가 두 배 차이 난다(파일럿 결함 ⑤: AGENTS 가 여기서만 6KB 였다).
+export const DEFAULT_BUDGETS = {
+  'AGENTS.md': 3072,
   'STATUS.md': 3072,
   'RUNBOOK.md': 3072,
   // 미결 등록부에 한도를 거는 것이 **셈이다.** 표가 넘치면 그 순간이

@@ -72,10 +72,24 @@ export function checkEditedFile(file, pattern = MIGRATION) {
  *
  * 어느 파일을 어떻게 바꾸는지까지는 판정하지 못한다. 그래서 **판정할 수
  * 없으면 통과가 아니라 차단**이다.
+ *
+ * `data` 는 명령 안의 **데이터 글자**(커밋 메시지)다. 훑기 전에 뺀다 — 메시지가 경로를
+ * 말하거나 서명의 `>` 가 있어도 파일은 안 바뀐다(파일럿 결함 ②). **조각마다 한 번만**
+ * 뺀다 — 같은 글자가 명령의 다른 곳(`… && sed -i <같은 경로>`)에도 있으면 그 사본은 남아
+ * 예전처럼 걸린다. 전부 빼면 진짜 수정이 가려진다(`verify` 가 그 변조를 잡는다).
  */
-export function checkShellCommand(command, pattern = MIGRATION) {
-  if (!command || !pattern.mention.test(command)) return skip('마이그레이션을 언급하지 않는다');
-  if (!MUTATING.test(command)) return skip('읽기만 하는 명령이다');
+export function checkShellCommand(command, pattern = MIGRATION, data = []) {
+  // 데이터 글자를 뺀 명령 — 조각마다 한 곳만 뺀다.
+  let text = command ?? '';                                                  // 훑을 글자
+  for (const d of data) {
+    const at = text.indexOf(d);                                              // 처음 나오는 곳
+    if (at < 0) continue;                                                    // 없으면(이스케이프로 모양이 다르면) 그대로 본다
+    text = text.slice(0, at) + text.slice(at + d.length);                    // 그 한 곳만 뺀다
+  }
+
+  // 마이그레이션을 말하고, 파일을 바꿀 표지가 있으면 막는다.
+  if (!text || !pattern.mention.test(text)) return skip('마이그레이션을 언급하지 않는다');
+  if (!MUTATING.test(text)) return skip('읽기만 하는 명령이다');
 
   return block(
     '적용된 마이그레이션을 셸로 고치려 한다.\n\n' +

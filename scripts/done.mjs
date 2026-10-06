@@ -70,7 +70,8 @@ const r = spawnSync(feature.command, { cwd: root, shell: true, stdio: 'inherit',
 if (r.error) fail(`명령을 띄우지 못했다: ${r.error.message}`);
 const code = r.status ?? 1;
 
-const saved = recordRun(root, { at: new Date().toISOString(), feature: id, command: feature.command, exit: code, tree: tree.tree });
+// `src` 는 판정 대상만의 지문 — 판정 뒤 문서만 고쳐도 같은 코드로 알아본다(파일럿 결함 ③).
+const saved = recordRun(root, { at: new Date().toISOString(), feature: id, command: feature.command, exit: code, tree: tree.tree, src: tree.src });
 if (!saved.ok) fail(`기록을 남기지 못했다 — 돌렸지만 Stop 이 모른다\n${saved.reason}`);
 
 if (code === 0) {

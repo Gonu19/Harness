@@ -25,6 +25,7 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
          appendFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { git, gitPaths } from './git.mjs';
@@ -122,15 +123,52 @@ export function worktreeTree(root) {
       return { ok: false, reason: String(add.error?.message || add.stderr || `add 종료코드 ${add.status}`).trim() };
     }
 
-    // 그 인덱스를 트리 객체로 만든다 — 이 해시가 "지금 코드" 의 이름이다.
+    // 그 인덱스를 트리 객체로 만든다 — 이 해시가 "지금 워킹트리" 의 이름이다.
     const w = run(['write-tree']);                                       // 트리 해시를 얻는다
     if (w.error || w.status !== 0) {
       return { ok: false, reason: String(w.error?.message || w.stderr || `write-tree 종료코드 ${w.status}`).trim() };
     }
-    return { ok: true, tree: w.stdout.trim() };                          // 지금 코드의 트리 해시
+    const tree = w.stdout.trim();                                        // 지금 워킹트리의 트리 해시
+    return { ok: true, tree, src: sourceDigest(root, tree) };            // 그리고 그중 판정 대상만의 지문
   } finally {
     rmSync(tmp, { recursive: true, force: true });                       // 복사본을 치운다
   }
+}
+
+/**
+ * 트리에서 **판정 대상(`isSource`)만** 골라 만든 지문. 못 만들면 null.
+ *
+ * 판정이 재는 것은 코드다. 전체 트리 해시로 비교하면 판정 뒤에 STATUS 를 고치는 것만으로
+ * 「코드가 바뀌었다」 가 되어, 문서화가 QA 를 다시 부르고 Stop 이 돌린 판정을 못 알아봤다
+ * (파일럿 결함 ③). Stop 이 「이 세션이 소스를 바꿨나」 를 가르는 정의와 **같은 정의**를 쓴다 —
+ * 두 곳이 소스를 다르게 세면 한쪽은 문서라 넘기고 한쪽은 코드라 붙잡는다.
+ *
+ * null 은 「모른다」 다. 그때 비교는 전체 트리 해시로 물러난다 — 판정을 더 자주 시킬 뿐
+ * 거짓 통과는 나지 않는다.
+ */
+export function sourceDigest(root, tree) {
+  // 소스의 정의(구현 경로 선언)를 읽는다. 깨졌으면 모른다.
+  const gates = loadGates(root);                                         // 구현·테스트 경로 선언
+  if (gates.error) return null;
+
+  // 트리의 파일 목록(모드·해시·경로)을 받아 판정 대상만 남긴다. `-z` — 한글 경로가 따옴표에 갇히지 않게.
+  const r = spawnSync('git', ['-C', root, 'ls-tree', '-r', '-z', '--full-tree', tree],
+    { encoding: 'utf8', windowsHide: true, maxBuffer: 256 * 1024 * 1024 });   // 큰 저장소도 한 번에
+  if (r.error || r.status !== 0) return null;                            // 못 읽었다 — 모른다
+  const entries = r.stdout.split('\0').filter(Boolean)                   // 파일마다 한 줄
+    .filter((line) => isSource(line.slice(line.indexOf('\t') + 1), gates));   // 탭 뒤가 경로다
+  return createHash('sha1').update(entries.join('\0')).digest('hex');    // 판정 대상의 내용·경로·모드가 같으면 같은 값
+}
+
+/**
+ * 판정 기록 `run` 이 **지금 코드**(`cur`)에 대해 돈 것인가.
+ *
+ * 둘 다 소스 지문이 있으면 그것으로, 아니면(지문 이전의 옛 기록 · 지문을 못 만든 때)
+ * 전체 트리 해시로 비교한다.
+ */
+export function sameCode(run, cur) {
+  if (run?.src && cur?.src) return run.src === cur.src;                  // 판정 대상만 같으면 같은 코드
+  return run?.tree === cur?.tree;                                        // 옛 기록 — 예전처럼 전체로
 }
 
 const sessionFile = (dir, id) => join(dir, `session-${String(id).replace(/[^A-Za-z0-9_-]/g, '_')}.json`);
@@ -247,7 +285,8 @@ export function checkStop({ root, sessionId, stopActive }) {
   if (changed.length === 0) return skip('문서만 바뀌었다');
 
   // 지금 코드로 판정을 돌린 기록이 있으면 통과 — 결과가 실패여도 돌린 것이다.
-  if (readRuns(s.dir).some((r) => r.tree === cur.tree)) return pass('지금 트리에 대해 판정이 돌았다');
+  // 「지금 코드」 는 판정 대상만으로 본다(`sameCode`) — 판정 뒤 문서만 고친 것은 같은 코드다.
+  if (readRuns(s.dir).some((r) => sameCode(r, cur))) return pass('지금 코드에 대해 판정이 돌았다');
 
   // 없으면 한 번 막는다. 돌릴 명령을 같이 보여 준다.
   return block(

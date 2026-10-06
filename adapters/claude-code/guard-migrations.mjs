@@ -11,7 +11,7 @@
  * 대신 여기서는 편집이 **일어나기 전에** 막을 수 있다. 그게 도구 계층의 값이다.
  */
 import { readStdin, parseInput, editedFile, emit, guard, cannotCheck } from './hook-io.mjs';
-import { shellOf } from './git-command.mjs';
+import { shellOf, commitData } from './git-command.mjs';
 import { checkEditedFile, checkShellCommand } from '../../core/migrations.mjs';
 import { loadGates } from '../../core/gates.mjs';
 import { topLevel } from '../../core/git.mjs';
@@ -21,8 +21,11 @@ await guard('guard-migrations', async () => {
   const pattern = migrationPattern(input);
 
   // PowerShell 도구도 셸이다. Bash 만 보면 `Set-Content` 로 고치는 길이 조용히 열린다.
-  if (shellOf(input?.tool_name ?? '')) {
-    emit(checkShellCommand(input?.tool_input?.command ?? '', pattern));
+  // 커밋 메시지는 데이터라 훑기 전에 뺀다(파일럿 결함 ②) — 무엇이 메시지인지는 파서가 안다.
+  const shell = shellOf(input?.tool_name ?? '');                          // 셸 도구면 그 문법
+  if (shell) {
+    const command = input?.tool_input?.command ?? '';                     // 가로챈 명령
+    emit(checkShellCommand(command, pattern, commitData(command, shell)));
   }
 
   emit(checkEditedFile(editedFile(input), pattern));

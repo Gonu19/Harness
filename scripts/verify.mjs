@@ -206,6 +206,24 @@ function verifyMigrations(fx) {
   expect(G, 'Bash cat 은 읽기만 → 통과', 'pass', 0,
     runHook(HOOK.migrations, { tool_name: 'Bash', tool_input: { command: 'cat src/main/resources/db/migration/V1__init.sql' }, cwd: fx.root }));
 
+  // 파일럿 결함 ② — 커밋 **메시지**에 경로 글자가 있다는 것만으로 막혔다. 게다가 서명 줄
+  // `<noreply@…>` 의 `>` + 줄바꿈이 「파일을 쓰는 리다이렉션」 으로 읽혀, 서명 달린 커밋은 전부
+  // 「바꾸는 명령」 이었다. 메시지는 데이터다 — 커밋은 워킹트리의 파일을 바꾸지 않는다.
+  const M = 'src/main/resources/db/migration/V1__init.sql';
+  const bashM = (command) => runHook(HOOK.migrations, { tool_name: 'Bash', tool_input: { command }, cwd: fx.root });
+  expect(G, '커밋 메시지(heredoc)가 경로를 말하고 서명이 붙어도 → 통과', 'pass', 0,
+    bashM(`git commit -q -F - <<'EOF'\n${M} 을 설명한다\n\nCo-Authored-By: X <x@example.com>\nEOF`));
+  expect(G, '커밋 메시지(-m)가 경로를 말해도 → 통과', 'pass', 0,
+    bashM(`git commit -m "${M} 을 설명한다" -m "Co-Authored-By: X <x@example.com>"`));
+  // 짝 — 메시지를 데이터로 빼는 것이 **같은 명령 안의 진짜 수정**을 가리면 안 된다.
+  expect(G, '메시지와 같은 경로를 sed 로 고치면 → 여전히 차단', 'block', 2,
+    bashM(`git commit -m "${M}" && sed -i 's/a/b/' ${M}`), '셸로 고치려 한다');
+  // 순서를 뒤집는다 — 처음 나오는 곳만 빼면 **sed 쪽 경로가 빠진다.** 한 번만 나올 때만 빼는 이유.
+  expect(G, 'sed 가 먼저, 같은 경로를 메시지가 나중에 → 여전히 차단', 'block', 2,
+    bashM(`sed -i 's/a/b/' ${M} && git commit -m "${M}"`), '셸로 고치려 한다');
+  expect(G, 'bash 에 heredoc 으로 넘긴 수정은 데이터가 아니다 → 차단', 'block', 2,
+    bashM(`bash <<'EOF'\nsed -i 's/a/b/' ${M}\nEOF`), '셸로 고치려 한다');
+
   expect(G, '깨진 JSON → 판정 불가(통과 아님)', 'block', 2,
     runHook(HOOK.migrations, 'not json', fx.root));
 
@@ -620,8 +638,19 @@ function verifyPaths() {
     rmSync(join(root, '.claude'), { recursive: true, force: true });
     const home = fakeHome(true);
     const rep = runScript(join(REPO, 'scripts', 'gates-report.mjs'), [root], { env: home.env });
-    record(P, 'src/ 가 없고 선언도 없으면 gates-report 가 말한다', 'block',
-      rep.out.includes('구현 경로 기본값'), rep.out.slice(-500));
+    record(P, 'src/ 가 없고 선언도 없으면 gates-report 가 말한다 — 밖에 있는 코드를 짚어서', 'block',
+      rep.out.includes('구현 경로 기본값') && rep.out.includes('app/main.ts'), rep.out.slice(-500));
+
+    // 파일럿 결함 ⑦ — 아직 코드가 하나도 없는 첫날에도 같은 경고(「선언하라」)가 떴다. 그때 src/ 가
+    // 없는 것은 정상이다. 짝은 위 사례 — 코드가 **다른 곳에** 있을 때만 경고한다.
+    const fresh = mkdtempSync(join(tmpdir(), 'harness-fresh-'));
+    spawnSync('git', ['init', '-q', fresh], { encoding: 'utf8', windowsHide: true });
+    writeFileSync(join(fresh, 'package.json'), '{}');                                         // 빌드 표식만 — 코드는 없다
+    writeFileSync(join(fresh, 'PRD.md'), '# PRD\n');
+    const day1 = runScript(join(REPO, 'scripts', 'gates-report.mjs'), [fresh], { env: home.env });
+    record(P, '코드가 아직 없는 첫날은 「첫 구현 전이면 정상」 — 선언을 시키지 않는다', 'pass',
+      day1.out.includes('첫 구현 전이면 정상') && !day1.out.includes('구현 커밋에 이 게이트가 안 걸린다'), day1.out.slice(0, 1500));
+    rmSync(fresh, { recursive: true, force: true });
     decl({ source: ['app/'] });
     const rep2 = runScript(join(REPO, 'scripts', 'gates-report.mjs'), [root], { env: home.env });
     record(P, 'source 를 선언하면 그 말이 사라진다', 'pass',
@@ -1218,7 +1247,7 @@ function verifyGitHooks() {
 // 셋 다 틀릴 수 있고, 틀리면 조용하다 — 특히 "놓았다" 가 틀리면 이식이
 // 부분 적용으로 끝나는데 사람은 끝난 줄 안다.
 // ---------------------------------------------------------------------------
-function verifyApplyTemplate() {
+async function verifyApplyTemplate() {
   const A = 'apply-template';
   const script = join(REPO, 'scripts', 'apply-template.mjs');
   const root = mkdtempSync(join(tmpdir(), 'harness-apply-'));
@@ -1260,6 +1289,35 @@ function verifyApplyTemplate() {
       leaked.length === 0, `박힌 파일: ${leaked.join(', ')}`);
     record(A, '사람의 입구 README.md 가 놓인다', 'pass',
       existsSync(join(root, 'README.md')), '');
+
+    // 파일럿 결함 ⑧ — `core.autocrlf=true`(Windows 기본) 에서 이식한 파일을 add 할 때마다
+    // 「LF will be replaced by CRLF」 가 파일 수만큼 찍혀 커밋 출력의 절반을 덮었다.
+    // 놓인 `.gitattributes` 가 줄바꿈을 LF 로 고정하면 경고가 없다. 짝: 없으면 경고가 난다.
+    const crlfProbe = (dir) => {
+      spawnSync('git', ['init', '-q', dir], { encoding: 'utf8', windowsHide: true });   // 저장소로 만든다
+      git(dir, ['config', 'core.autocrlf', 'true']);                                     // Windows 기본값을 흉내 낸다
+      writeFileSync(join(dir, 'probe.md'), 'a\nb\n');                                    // LF 파일 하나
+      return git(dir, ['add', 'probe.md']).stderr;                                       // add 의 경고
+    };
+    const bareDir = mkdtempSync(join(tmpdir(), 'harness-crlf-'));
+    record(A, '.gitattributes 가 없으면 autocrlf 경고가 난다 (짝)', 'block', /CRLF/.test(crlfProbe(bareDir)), '경고가 안 났다 — 이 사례가 아무것도 안 잰다');
+    rmSync(bareDir, { recursive: true, force: true });
+    record(A, '놓인 .gitattributes 가 줄바꿈을 고정해 autocrlf 경고가 없다', 'pass',
+      existsSync(join(root, '.gitattributes')) && !/CRLF/.test(crlfProbe(root)),
+      existsSync(join(root, '.gitattributes')) ? readFileSync(join(root, '.gitattributes'), 'utf8') : '.gitattributes 가 놓이지 않았다');
+    git(root, ['rm', '-q', '--cached', 'probe.md']); rmSync(join(root, 'probe.md'));    // 다음 사례에 새지 않게
+
+    // 파일럿 결함 ⑤ — 놓인 AGENTS.md 가 한도(3KB)를 거의 다 써서, 프로젝트 이름·스택·CRITICAL
+    // 네 줄을 넣자 넘쳤다. 하네스 공통 규칙이 프로젝트 규칙의 자리를 먹으면 안 된다.
+    // 한도의 1/4(768B) 이상이 남아야 한다 — 「이 프로젝트」 절이 들어갈 자리다.
+    const { DEFAULT_BUDGETS, loadedBytes } = await import(pathToFileURL(join(REPO, 'core', 'commit.mjs')).href);
+    const tplBudgets = JSON.parse(readFileSync(join(root, '.claude', 'harness-budgets.json'), 'utf8'));   // 놓인 예산
+    const agentsPath = join(root, 'AGENTS.md');                                                           // 놓인 진본
+    const room = tplBudgets['AGENTS.md'] - loadedBytes(agentsPath, readFileSync(agentsPath));             // 주석 뺀 로드량 기준 남은 자리
+    record(A, '놓인 AGENTS.md 에 프로젝트 규칙 자리(768B 이상)가 남는다', 'pass', room >= 768, `남은 자리 ${room}B`);
+    // 한도가 두 군데(core 기본값 · 템플릿 예산 파일)에 있다 — 다르면 예산 파일 유무로 한도가 바뀐다.
+    const differs = Object.keys(DEFAULT_BUDGETS).filter((k) => DEFAULT_BUDGETS[k] !== tplBudgets[k]);
+    record(A, 'core 기본 예산과 템플릿 예산 파일이 같다', 'pass', differs.length === 0, `다른 것: ${differs.join(', ')}`);
 
     // D13 — 놓인 공용 설정이 **유효한 JSON 이고** ask 규칙을 가진다. 깨진 설정은
     // Claude Code 가 무시할 수 있고, 무시된 권한 규칙은 조용하다.
@@ -1572,6 +1630,16 @@ function verifyGatesReport() {
     record(G, '스택을 못 알아보면 → exit 1', 'block',
       unknown.code === 1 && unknown.out.includes('스택을 알아보지 못했다'),
       `exit=${unknown.code}\n${unknown.out.slice(-300)}`);
+
+    // 파일럿 결함 ① — TS **만** 있는 저장소에서 tsc 게이트가 있는데도 「구현이 없다 ✗」 였다.
+    // 표의 스택 id(`node-ts`)와 편집 루프 구현의 id(`typescript`)가 달라 서로 못 찾았다.
+    // 위 사례들은 Python 저장소라 못 잡았다 — 이 행은 잡힌 스택 중 **하나라도** 맞으면 통과다.
+    writeFileSync(join(root, 'tsconfig.json'), '{}');                                    // TS 표식만
+    const tsOnly = runScript(script, [root], { env: wired.env });                         // 표를 본다
+    rmSync(join(root, 'tsconfig.json'));                                                  // 다음 사례에 새지 않게
+    record(G, 'TS 저장소는 tsc 게이트가 산다 — 「구현이 없다」 가 아니다', 'pass',
+      tsOnly.code === 0 && tsOnly.out.includes('TypeScript') && !tsOnly.out.includes('용 구현이 없다'),
+      `exit=${tsOnly.code}\n${tsOnly.out.slice(0, 900)}`);
 
     // 짝 — 사람이 "빌드가 없다" 고 **선언**하면 통과한다.
     mkdirSync(join(root, '.claude'), { recursive: true });
@@ -1924,6 +1992,24 @@ function verifyStopCheck() {
     const after = stop('s1');
     record(S, '지금 트리로 판정이 돌았으면 → 통과', 'pass', after.code === 0, `exit=${after.code}\n${after.out.slice(0, 300)}`);
 
+    // 파일럿 결함 ③ — 판정 뒤 **문서만** 고치면(STATUS 갱신) 전체 트리 해시가 바뀌어 「기록 없음」
+    // 으로 막혔다. 판정이 잰 코드는 그대로다. 문서는 판정 대상이 아니다 — 위 「문서만 바뀌면
+    // 통과」 와 같은 정의를 기록 비교에도 쓴다.
+    w('STATUS.md', '# 상태 — 판정 뒤에 고쳤다\n');
+    const docsAfter = stop('s1');
+    record(S, '판정 뒤 문서만 고쳐도 → 통과 (판정이 잰 코드는 같다)', 'pass', docsAfter.code === 0, `exit=${docsAfter.code}\n${docsAfter.out.slice(0, 300)}`);
+
+    // 소스 지문(`src`) 이전의 옛 기록도 읽혀야 한다 — 실제 저장소의 done.jsonl 은 그런 줄로 차 있다.
+    // 옛 기록은 예전처럼 전체 트리로 맞대 본다. 지금 트리와 같은 옛 기록 한 줄만 남기고 본다.
+    const log = join(root, '.git', 'harness', 'done.jsonl');                              // 판정 기록 파일
+    const saved = readFileSync(log, 'utf8');                                              // 되돌릴 원본
+    const curTree = JSON.parse(saved.trim().split('\n').pop()).tree;                      // 마지막 기록의 트리
+    rmSync(join(root, 'STATUS.md'));                                                      // 그 트리 그대로로 되돌린다
+    writeFileSync(log, `${JSON.stringify({ feature: 'F1', exit: 0, tree: curTree })}\n`);  // src 없는 옛 줄 하나
+    const legacy = stop('s1');
+    record(S, 'src 없는 옛 기록도 트리가 같으면 → 통과', 'pass', legacy.code === 0, `exit=${legacy.code}\n${legacy.out.slice(0, 300)}`);
+    writeFileSync(log, saved);                                                            // 원래 기록으로
+
     // 판정을 돌리고 커밋해도 기록이 산다 — 트리 **내용**으로 비교한다.
     git(root, ['add', '-A']);
     git(root, ['commit', '-q', '-m', '다음']);
@@ -2157,10 +2243,19 @@ function verifyNext() {
 
     status('- 기능: F1');
     r = say();
-    // 판정 기록이 하나도 없다 — 새 기계·새 클론과 구별할 수 없다. 「새로」 를 믿고 구현을
-    // 시키지 않고, 먼저 판정하라고 한다. 반복의 기능 줄 밖(F2)은 보지 않는다.
-    record(N, '판정 기록이 하나도 없으면 → QA (먼저 판정해서 안다) · 범위 밖은 안 본다', 'pass',
-      is(r, 'QA') && r.out.includes('판정 기록이 없다') && r.out.includes('F1 새로') && !r.out.includes('F2'), r.out);
+    // 파일럿 결함 ④ — 구현 커밋이 **한 번도 없는** 새 프로젝트에서 「QA — 만든 기능인지 모른다」
+    // 였다. 모를 것이 없다 — 아직 아무것도 안 만들었다. 구현이다. 범위 밖(F2)은 보지 않는다.
+    record(N, '구현 커밋이 없는 새 프로젝트 → 구현 (QA 가 아니다) · 범위 밖은 안 본다', 'pass',
+      is(r, '구현') && r.out.includes('F1 새로') && !r.out.includes('F2'), r.out);
+
+    // 짝 — 구현 커밋은 있는데 판정 기록이 없다: 새 기계·새 클론이다(D24). 기록은 커밋되지
+    // 않으므로 다 만든 기능도 「새로」 로 보인다. 믿고 구현을 시키지 않고 먼저 판정하게 한다.
+    w('src/add.js', 'module.exports = (a, b) => a + b;\n');
+    git(root, ['add', 'src/add.js']);
+    git(root, ['commit', '-q', '-m', '더하기 구현 (다른 기계에서)']);
+    r = say();
+    record(N, '구현 커밋은 있는데 판정 기록이 없으면 → QA (새 클론 · 먼저 판정해서 안다)', 'pass',
+      is(r, 'QA') && r.out.includes('판정 기록이 없다') && r.out.includes('F1 새로'), r.out);
     record(N, '실제 인덱스를 건드리지 않는다', 'block',
       git(root, ['diff', '--cached', '--name-only']).stdout.trim() === '', '');
 
@@ -2178,6 +2273,12 @@ function verifyNext() {
     runScript(done, ['F1', root]);
     r = say();
     record(N, '전부 통과 · 커밋 안 된 변경 → 문서화', 'pass', is(r, '문서화'), r.out);
+
+    // 파일럿 결함 ③ — 문서화(STATUS 고치기)를 하자 「판정 뒤로 코드가 바뀌었다 — QA」 로
+    // 되돌아갔다. 문서는 판정이 재는 코드가 아니다. 짝은 위 「코드가 바뀌었으면 → QA」.
+    w('STATUS.md', `# 상태\n\n## 이번 반복\n\n- 시작: 2026-09-01\n- 목표: 더하기가 된다\n- 기능: F1\n\n## 도는 것\n\n- 더하기\n`);
+    r = say();
+    record(N, '판정 뒤 문서만 고치면 → 문서화 그대로 (QA 로 돌아가지 않는다)', 'pass', is(r, '문서화'), r.out);
 
     git(root, ['add', '-A']);
     git(root, ['commit', '-q', '-m', '더하기']);
@@ -2314,6 +2415,10 @@ if (ONLY) {
   }
 }
 
+// **전체**로 돌릴 때는 돌리기 전 코드를 잡아 둔다 — 끝에 판정 기록을 이 코드에 대해 남긴다(아래 「판정 기록」).
+const DONE_LIB = await import(pathToFileURL(join(REPO, 'core', 'done.mjs')).href);
+const judgedTree = ONLY ? null : DONE_LIB.worktreeTree(REPO);                     // 이 회귀가 잰 코드
+
 console.log(`픽스처: ${fx.root}${ONLY ? `   (--only ${[...ONLY].join(',')})` : ''}\n`);
 try {
   for (const [name, run] of SUITES) {
@@ -2353,4 +2458,27 @@ if (skipped.length > 0) {
 
 console.log(`\n${failed.length === 0 ? '돌린 것 전부 통과' : `실패 ${failed.length}건`}` +
             ` (${results.length}건 실행 · ${skipped.length}건 건너뜀)`);
+
+// --- 판정 기록 (파일럿 결함 ⑥) ----------------------------------------------
+// 이 저장소의 기능 판정 명령은 전부 `verify --only <검사들>` 이다. **전체** 회귀는 그 모두를
+// 포함하므로, 전체가 통과했으면 각 기능의 판정도 이 코드에서 돈 것이다. 기록을 남기지 않으면
+// Stop(D11)이 같은 검사를 `done.mjs` 로 또 돌리게 한다 — 실제로 2분씩 두 번 돌았다.
+// 포함 관계가 확실한 명령(검사 이름이 전부 이번 실행에 있었다)만 센다. 실패한 회귀는 기록하지
+// 않는다 — 어느 기능이 실패했는지는 `done.mjs` 가 기능 단위로 따로 잰다.
+if (!ONLY && failed.length === 0 && judgedTree?.ok) {
+  const prdText = existsSync(join(REPO, 'PRD.md')) ? readFileSync(join(REPO, 'PRD.md'), 'utf8') : '';   // 이 저장소의 PRD
+  const ran = new Set(SUITES.map(([name]) => name));                                                  // 이번에 돈 검사 전부
+  const covered = DONE_LIB.parseFeatures(prdText).filter((f) => {                                     // 전체 회귀가 덮는 기능
+    const m = /^node scripts\/verify\.mjs --only (\S+)$/.exec(f.command ?? '');                         // verify 부분 실행인가
+    return m && m[1].split(',').every((s) => ran.has(s));                                              // 그 검사가 전부 돌았나
+  });
+  const at = new Date().toISOString();                                                                // 기록 시각
+  const saved = covered.filter((f) => DONE_LIB.recordRun(REPO, {                                       // 기능마다 한 줄
+    at, feature: f.id, command: f.command, exit: 0, tree: judgedTree.tree, src: judgedTree.src, via: 'verify 전체',
+  }).ok);
+  if (saved.length > 0) DONE_LIB.markGreen(REPO, judgedTree.tree);                                     // 복구점도 이 코드로
+  console.log(saved.length > 0
+    ? `판정 기록 — ${saved.map((f) => f.id).join(' · ')} (전체 회귀가 각 판정 명령을 포함한다 · done.mjs 를 다시 돌릴 필요 없다)`
+    : '판정 기록 — 남기지 못했다 (덮는 기능이 없거나 쓰기 실패). 끝내기 전에 done.mjs 를 돌려라');
+}
 process.exit(failed.length === 0 ? 0 : 1);

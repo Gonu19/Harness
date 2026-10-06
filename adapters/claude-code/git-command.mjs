@@ -654,6 +654,35 @@ export function commitDir(cwd, dirs, { home, platform, resolve }) {
 }
 
 /**
+ * 이 명령에서 **커밋 메시지로 쓰이는 글자** — `-m` 값들과 `-F -` 의 heredoc 본문.
+ *
+ * 메시지는 데이터다. 경로를 말하거나 서명(`<a@b>`)의 `>` 가 있어도 파일을 바꾸지
+ * 않는다. 다른 게이트가 명령 글자를 훑기 전에 이것을 빼 볼 수 있게 내놓는다(파일럿 결함 ②).
+ * 커밋 호출이 아니면 빈 배열이다 — `bash <<EOF` 의 본문은 실행되는 스크립트라 데이터가 아니다.
+ */
+export function commitData(command, shell = 'bash') {
+  // 커밋을 만드는 호출을 찾는다 — 없으면 뺄 데이터도 없다.
+  const inv = findCommitInvocation(command, shell);                       // 커밋 호출 (단위 하나)
+  if (!inv) return [];
+
+  // `-m`·`--message` 값과 `-F -` 의 stdin 을 모은다. 값을 모르는 것(치환)은 뺀다.
+  const out = [];                                                          // 메시지 조각들
+  const rest = inv.rest;                                                   // 서브커맨드 뒤 인자
+  for (let i = 0; i < rest.length; i += 1) {
+    const t = rest[i];                                                     // 지금 인자
+    if (t === '--') break;                                                 // 그 뒤는 경로다
+    if ((t === '-m' || t === '--message') && rest[i + 1] !== undefined) { out.push(rest[i + 1]); i += 1; }
+    else if (t.startsWith('--message=')) out.push(t.slice('--message='.length));
+    else if (/^-[a-zA-Z]*m$/.test(t) && rest[i + 1] !== undefined) { out.push(rest[i + 1]); i += 1; }   // -am "…"
+  }
+  const fromStdin = rest.some((t, i) =>                                    // 메시지를 stdin 에서 읽나
+    t === '--file=-' || /^-[a-zA-Z]*F-$/.test(t)                           // --file=- · -F-
+    || ((t === '--file' || /^-[a-zA-Z]*F$/.test(t)) && rest[i + 1] === '-'));   // -F - · -qF -
+  if (fromStdin && inv.stdin !== null) out.push(inv.stdin);                // 그러면 heredoc 본문이 메시지다
+  return out.filter((s) => s && !s.includes(UNRESOLVED));                   // 빈 것·값 모르는 것 제외
+}
+
+/**
  * 커밋 메시지를 뽑아낸다. `-m` 여러 개는 이어 붙인다.
  *
  * `rest`(서브커맨드 **뒤**의 인자)만 본다. 전체 토큰을 보면 `git -C <경로>` 의
