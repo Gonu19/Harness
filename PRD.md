@@ -34,6 +34,8 @@ AI 코딩 에이전트가 **기획 → 구현 → QA → 문서화를 반복해 
 | F6 | **사이클 안내** — 사실에서 다음 활동을 계산해 알린다(`next`) | `node scripts/verify.mjs --only next` |
 | F7 | **토큰 관측** — 세션 기록에서 시작·최대 컨텍스트·호출·출력·큰 도구 출력을 센다(`tokens`). 막지 않는다 | `node scripts/verify.mjs --only tokens` |
 | F8 | **피드백 모으기** — 이식된 프로젝트들의 차단 기록과 회고의 `하네스:` 줄을 하네스 쪽에서 모아 본다(`feedback`) | `node scripts/verify.mjs --only feedback` |
+| F9 | **세 세션 권고** — 활동 묶음(정하기·만들기·닫기)이 바뀌면 `/clear` 가 아니라 **묶음마다 새 세션**을 사람에게 권한다 | `node scripts/verify.mjs --only sessions` |
+| F10 | **README 입구 한 장** — 하네스 README 는 한도 안이고 링크가 살아 있으며, 이식 README 템플릿은 필수 절을 가진다 | `node scripts/verify.mjs --only readme` |
 
 ## 하지 않는 것
 

@@ -144,8 +144,8 @@ export function readIteration(root) {
 }
 
 /**
- * 활동 묶음 — `/clear` 를 권할 경계는 활동이 아니라 **묶음**이다(목표 나).
- * 구현과 QA 는 편집·판정마다 오가는 한 작업 고리라 그 사이에서 비우면 손해다.
+ * 활동 묶음 — 세션을 나눌 경계는 활동이 아니라 **묶음**이다(목표 나 · D37: 묶음마다 새 세션, 셋).
+ * 구현과 QA 는 편집·판정마다 오가는 한 작업 고리라 그 사이에서 나누면 손해다.
  */
 export const GROUP = { 기획: '정하기', 구현: '만들기', QA: '만들기', 문서화: '닫기', 회고: '닫기' };
 
@@ -221,7 +221,7 @@ export function briefLines(n) {
   return [
     `[harness] 지금 할 활동: ${n.activity} — ${n.why}`,                    // 무엇을 왜
     ...(n.todo[0] ? [`[harness] 할 일: ${n.todo[0]}`] : []),               // 첫 할 일 (있으면)
-    '[harness] 한 번에 한 활동. 활동을 바꿀 때 STATUS.md 를 쓰고 /clear. 자세히: node "$HARNESS_HOME/scripts/next.mjs"',   // 규칙 한 줄(D12)
+    '[harness] 한 번에 한 활동. 정하기·만들기·닫기는 세션을 나눈다 — 바꿀 때 STATUS.md 를 쓰고 새 세션. 자세히: node "$HARNESS_HOME/scripts/next.mjs"',   // 규칙 한 줄(D12)
   ];
 }
 

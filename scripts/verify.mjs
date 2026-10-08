@@ -1915,6 +1915,47 @@ function verifyFeedback() {
 }
 
 // ---------------------------------------------------------------------------
+// F9 — 세 세션 권고(D37). 활동 묶음(정하기·만들기·닫기)이 바뀔 때 하네스는 `/clear` 로 **같은 세션을 비우라**고
+// 하지 않고 **묶음마다 새 세션**을 열라고 한다. 알림 본문(Stop) · 세션 시작 안내 · 읽는 문서 네 곳을 다 본다 —
+// 한 곳만 고치면 같은 규칙이 두 말을 한다.
+// ---------------------------------------------------------------------------
+async function verifySessions() {
+  const S = 'sessions';
+  // 1. 실제 Stop 훅이 내는 알림.
+  const root = mkdtempSync(join(tmpdir(), 'harness-sessions-'));
+  try {
+    const w = (rel, body) => { const p = join(root, rel); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, body); };
+    spawnSync('git', ['init', '-q', root], { encoding: 'utf8', windowsHide: true });
+    for (const [k, v] of [['user.email', 's@h.local'], ['user.name', 's'], ['commit.gpgsign', 'false']]) git(root, ['config', k, v]);
+    const prd = '# PRD\n\n## 핵심 기능\n\n| # | 기능 | 완료 판정 |\n|---|---|---|\n| F1 | 더하기 | `node -e "process.exit(0)"` |\n';
+    w('PRD.md', prd);
+    w('STATUS.md', '# 상태\n\n## 이번 반복\n\n- 시작: 2026-09-01\n- 목표: 더하기가 된다\n- 기능: F1\n');
+    runHook(HOOK.baseline, { hook_event_name: 'SessionStart', session_id: 's1', cwd: root }, root);   // 시작: 구현
+    w('PRD.md', '# PRD\n\n<채울 것: 목표>\n\n' + prd.slice(6));                                          // 채울 칸 → 기획(만들기 → 정하기)
+    const stop = runHook(HOOK.stop, { hook_event_name: 'Stop', session_id: 's1', cwd: root, stop_hook_active: true }, root);
+    record(S, '묶음이 바뀌면 새 세션을 권한다 (정하기·만들기·닫기 셋을 말한다)', 'pass',
+      stop.code === 0 && stop.out.includes('systemMessage') && stop.out.includes('새 세션') && stop.out.includes('정하기') && stop.out.includes('닫기'), stop.out);
+    record(S, '알림이 /clear 를 권하지 않는다', 'block', !stop.out.includes('/clear'), stop.out);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+
+  // 2. 세션 시작 안내의 규칙 한 줄.
+  const { briefLines } = await import(pathToFileURL(join(REPO, 'core', 'cycle.mjs')).href);
+  const brief = briefLines({ activity: '구현', why: 'x', todo: [] }).join('\n');
+  record(S, '세션 시작 안내가 새 세션을 말한다', 'pass', brief.includes('새 세션'), brief);
+  record(S, '세션 시작 안내가 /clear 를 권하지 않는다', 'block', !brief.includes('/clear'), brief);
+
+  // 3. 읽는 문서와 알림 코드 — `/clear` 를 권하는 줄이 남아 있으면 같은 규칙이 두 말을 한다.
+  for (const rel of ['AGENTS.md', 'README.md', 'template/.claude/rules/cycle.md.tpl', 'adapters/claude-code/stop-check.mjs', 'core/cycle.mjs']) {
+    const hits = readFileSync(join(REPO, rel), 'utf8').split('\n').map((l, i) => [i + 1, l]).filter(([, l]) => l.includes('/clear'));
+    record(S, `${rel} 에 /clear 를 권하는 줄이 없다`, 'block', hits.length === 0, hits.map(([n, l]) => `${n}: ${l.trim()}`).join('\n'));
+  }
+  const rule = readFileSync(join(REPO, 'template', '.claude', 'rules', 'cycle.md.tpl'), 'utf8');
+  record(S, '이식 규칙이 세 세션을 말한다', 'pass', rule.includes('새 세션') && rule.includes('정하기') && rule.includes('닫기'), '');
+}
+
+// ---------------------------------------------------------------------------
 // 검사 8 — `--only` 자체. 기능의 완료 판정이 이 플래그로 돈다(D8).
 //
 // 오타 난 이름이 "0건 실행 · 전부 통과" 로 나가면, 완료 판정이 **아무것도
@@ -2624,8 +2665,8 @@ function verifyNext() {
     record(N, '구현 → QA 는 같은 묶음 — 알리지 않는다', 'block', sameGroup.code === 0 && !sameGroup.out.includes('systemMessage'), sameGroup.out);
     sw('PRD.md', '# PRD\n\n<채울 것: 목표>\n\n' + shiftPrd.slice(6));                                            // 채울 칸 → 기획
     const shifted = stopIn(shiftRoot);
-    record(N, '만들기 → 정하기로 바뀌면 사람에게 /clear 를 알린다 (막지 않는다)', 'pass',
-      shifted.code === 0 && shifted.out.includes('systemMessage') && shifted.out.includes('→ 기획') && shifted.out.includes('/clear'), shifted.out);
+    record(N, '만들기 → 정하기로 바뀌면 사람에게 새 세션을 알린다 (막지 않는다)', 'pass',
+      shifted.code === 0 && shifted.out.includes('systemMessage') && shifted.out.includes('→ 기획') && shifted.out.includes('새 세션'), shifted.out);
     const again2 = stopIn(shiftRoot);
     record(N, '같은 묶음에 머물면 다시 알리지 않는다', 'block', again2.code === 0 && !again2.out.includes('systemMessage'), again2.out);
     // 오가는 작업 — 정하기 → 만들기 → 정하기. 두 번째 「만들기 → 정하기」 는 이미 말한 전환이다.
@@ -2714,6 +2755,7 @@ const SUITES = [
   ['prepush', () => verifyPrePush()],
   ['tokens', () => verifyTokens()],
   ['feedback', () => verifyFeedback()],
+  ['sessions', () => verifySessions()],
 ];
 const onlyIndex = process.argv.indexOf('--only');
 const ONLY = onlyIndex >= 0
