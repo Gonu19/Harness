@@ -53,7 +53,7 @@ C4Container
 
 | 컨테이너 | 정한 결정 |
 |---|---|
-| `core/` · 두 어댑터 | 없음 — 결정 로그가 생기기 전에 정했다. 근거는 `README.md`·`core/verdict.mjs` |
+| `core/` · 두 어댑터 | 없음 — 결정 로그가 생기기 전에 정했다. 근거는 `docs/설계-개요.md`·`core/verdict.mjs` |
 | `adapters/claude-code/guard-script-writes` | `D6` |
 | `adapters/claude-code/stop-check` · `session-baseline` · `scripts/done` | `D11` · 복구점 `D16` · 소스 지문 `D31` |
 | `core/blocklog` (두 어댑터가 막을 때 남긴다) | `D14` |

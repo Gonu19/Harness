@@ -1956,6 +1956,60 @@ async function verifySessions() {
 }
 
 // ---------------------------------------------------------------------------
+// F10 — README 입구 한 장(D38). 사람이 저장소를 열어 처음 보는 파일이 길면 입구가 아니라 책이다. 그래서
+// 하네스 README 는 한도 안에 두고(결정값 — 문서를 안 고치면 안 바뀐다) 설계 설명은 `docs/설계-개요.md` 로 내린다.
+// 나눈 뒤 죽는 링크를 세고, 이식 README 템플릿에는 필수 절이 있는지 본다. 링크 검사가 **정말 죽은 링크를
+// 잡는지**는 가짜 문서로 짝을 맞춘다.
+// ---------------------------------------------------------------------------
+async function verifyReadme() {
+  const R = 'readme';
+  const { brokenLinks } = await import(pathToFileURL(join(REPO, 'core', 'doclinks.mjs')).href);
+  const README_LIMIT = 10240;                                                     // 하네스 README 한도(바이트)
+  const TEMPLATE_LIMIT = 2560;                                                    // 이식 README 템플릿 한도
+
+  // 1. 링크 검사기 자체 — 가짜 문서.
+  const dir = mkdtempSync(join(tmpdir(), 'harness-doclinks-'));
+  try {
+    mkdirSync(join(dir, 'docs'));
+    writeFileSync(join(dir, 'docs', 'ok.md'), '있다\n');
+    writeFileSync(join(dir, 'good.md'), '[a](docs/ok.md) [b](docs/ok.md#앵커) [c](https://x.y/z) [d](#위로)\n```\n[예시](없다.md)\n```\n<!-- [주석](없다2.md) -->\n');
+    writeFileSync(join(dir, 'bad.md'), '첫 줄\n[죽음](docs/없다.md) 그리고 [산것](docs/ok.md)\n');
+    const good = brokenLinks(dir, 'good.md');
+    record(R, '살아 있는 링크 · 앵커 · 바깥 주소 · 코드 블록과 주석 안의 예시는 죽은 것으로 세지 않는다', 'pass',
+      good.verdict === 'pass' && good.broken.length === 0 && good.links === 2, JSON.stringify(good));
+    const bad = brokenLinks(dir, 'bad.md');
+    record(R, '없는 파일을 가리키는 링크를 줄 번호와 함께 잡는다', 'block',
+      bad.verdict === 'pass' && bad.broken.length === 1 && bad.broken[0].line === 2 && bad.broken[0].target === 'docs/없다.md', JSON.stringify(bad));
+    const gone = brokenLinks(dir, '없는문서.md');
+    record(R, '문서를 못 읽으면 → 판정 불가(링크가 멀쩡하다고 말하지 않는다)', 'block', gone.verdict === 'cannot', JSON.stringify(gone));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  // 2. 하네스 README — 한도 · 링크 · 입구에 있어야 할 절 · 설계 개요로 가는 길.
+  const readme = readFileSync(join(REPO, 'README.md'), 'utf8');
+  const size = Buffer.byteLength(readme, 'utf8');
+  record(R, `하네스 README 는 ${README_LIMIT} 바이트 이하다`, 'pass', size <= README_LIMIT, `${size} 바이트`);
+  const rl = brokenLinks(REPO, 'README.md');
+  record(R, '하네스 README 에 죽은 링크가 없다', 'block', rl.verdict === 'pass' && rl.broken.length === 0, JSON.stringify(rl));
+  const heads = readme.split('\n').filter((l) => l.startsWith('## '));
+  const missing = ['사이클', '붙이는 법', '명령', '틀어졌을 때', '어디를 보나'].filter((h) => !heads.some((x) => x.includes(h)));
+  record(R, '입구에 사이클 · 붙이는 법 · 명령 · 틀어졌을 때 · 어디를 보나가 있다', 'pass', missing.length === 0, `없는 절: ${missing.join(', ')}`);
+  record(R, '설계 설명은 docs/설계-개요.md 로 내렸고 README 가 거기로 이어진다', 'pass',
+    existsSync(join(REPO, 'docs', '설계-개요.md')) && /\]\(docs\/설계-개요\.md/.test(readme), '');
+  const dl = brokenLinks(REPO, 'docs/설계-개요.md');
+  record(R, '설계 개요에 죽은 링크가 없다 (나누면서 끊긴 곳)', 'block', dl.verdict === 'pass' && dl.broken.length === 0, JSON.stringify(dl));
+
+  // 3. 이식 README 템플릿 — 한도와 필수 절.
+  const tplText = readFileSync(join(REPO, 'template', 'README.md.tpl'), 'utf8');
+  const tplSize = Buffer.byteLength(tplText, 'utf8');
+  record(R, `이식 README 템플릿은 ${TEMPLATE_LIMIT} 바이트 이하다`, 'pass', tplSize <= TEMPLATE_LIMIT, `${tplSize} 바이트`);
+  const tplMissing = ['## 문서 지도', '## 커밋이 막힐 수 있다', '## 지금 할 일'].filter((h) => !tplText.includes(h));
+  record(R, '템플릿에 문서 지도 · 커밋이 막힐 수 있다 · 지금 할 일 절이 있다', 'pass', tplMissing.length === 0, `없는 절: ${tplMissing.join(', ')}`);
+  record(R, '템플릿의 「지금 할 일」 이 next 를 부르는 법을 말한다', 'pass', /next\.mjs/.test(tplText), '');
+}
+
+// ---------------------------------------------------------------------------
 // 검사 8 — `--only` 자체. 기능의 완료 판정이 이 플래그로 돈다(D8).
 //
 // 오타 난 이름이 "0건 실행 · 전부 통과" 로 나가면, 완료 판정이 **아무것도
@@ -2756,6 +2810,7 @@ const SUITES = [
   ['tokens', () => verifyTokens()],
   ['feedback', () => verifyFeedback()],
   ['sessions', () => verifySessions()],
+  ['readme', () => verifyReadme()],
 ];
 const onlyIndex = process.argv.indexOf('--only');
 const ONLY = onlyIndex >= 0
