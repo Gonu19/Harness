@@ -12,7 +12,7 @@
  * `gates-report` 와 `next` 가 같은 읽기를 쓴다. 두 곳이 다르게 읽으면 표는
  * "반복이 있다" 는데 안내는 "없다" 고 한다.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseFeatures, worktreeTree, stateDir, readRuns, sameCode } from './done.mjs';
 import { UNFILLED } from './commit.mjs';
@@ -144,6 +144,76 @@ export function readIteration(root) {
 }
 
 /**
+ * 활동 묶음 — `/clear` 를 권할 경계는 활동이 아니라 **묶음**이다(목표 나).
+ * 구현과 QA 는 편집·판정마다 오가는 한 작업 고리라 그 사이에서 비우면 손해다.
+ */
+export const GROUP = { 기획: '정하기', 구현: '만들기', QA: '만들기', 문서화: '닫기', 회고: '닫기' };
+
+/** 세션의 활동 기록 파일 — 시작 묶음과 이미 알린 전환. 한 세션 = 한 파일. */
+const shiftFile = (dir, id) => join(dir, `shift-${String(id).replace(/[^A-Za-z0-9_-]/g, '_')}.json`);
+
+/** 세션 시작 활동을 남긴다(SessionStart). 이미 있으면 그대로 둔다 — resume 은 같은 세션이다. */
+export function rememberStart(root, sessionId, activity) {
+  const s = stateDir(root);                                                 // `<git-dir>/harness`
+  if (!s.ok || !GROUP[activity]) return;                                    // 자리가 없거나 모르는 활동
+  const file = shiftFile(s.dir, sessionId);                                 // 이 세션의 활동 기록
+  if (existsSync(file)) return;                                             // 이미 남겼다
+  mkdirSync(s.dir, { recursive: true });
+  writeFileSync(file, JSON.stringify({ activity, group: GROUP[activity], told: [] }));   // 시작 묶음
+}
+
+/**
+ * 세션 안에서 활동 묶음이 바뀌었으면 `{from, to}` 를 **한 번** 돌려준다. 아니면 null.
+ *
+ * 알린 뒤에는 지금 묶음을 새 기준으로 삼는다 — 사람이 안 비우고 이어 가도 다음 전환을 또 알릴
+ * 수 있게. 같은 전환(`A>B`)은 두 번 말하지 않는다. 계산 못 하면 null — 알림은 막는 일이 아니다.
+ */
+export function activityShift(root, sessionId) {
+  // 시작 기록을 읽는다 — 없으면(하네스 없는 저장소 · 기록 실패) 말할 것이 없다.
+  const s = stateDir(root);
+  if (!s.ok) return null;
+  const file = shiftFile(s.dir, sessionId);                                 // 이 세션의 활동 기록
+  let rec;
+  try { rec = JSON.parse(readFileSync(file, 'utf8')); } catch { return null; }
+
+  // 지금 활동을 계산해 묶음을 맞대 본다.
+  const n = nextActivity(root);                                             // 지금 할 활동
+  if (n.cannot || !GROUP[n.activity] || GROUP[n.activity] === rec.group) return null;   // 같은 묶음이면 조용히
+  const key = `${rec.group}>${GROUP[n.activity]}`;                          // 이 전환의 이름 — 묶음끼리(구현>기획 과 QA>기획 은 같은 전환)
+  const told = rec.told.includes(key);                                      // 이미 알렸나 — 오가는 작업에서 같은 말을 되풀이하지 않게
+  writeFileSync(file, JSON.stringify({ activity: n.activity, group: GROUP[n.activity], told: told ? rec.told : [...rec.told, key] }));
+  return told ? null : { from: rec.activity, to: n.activity };
+}
+
+/** ISO 시각을 **현지 달력** 날짜(`YYYY-MM-DD`)로. 반복 시작일이 사람이 적은 현지 날짜라서. */
+function localDate(iso) {
+  const d = new Date(iso);                                                  // 기록 시각
+  if (Number.isNaN(d.getTime())) return null;                               // 못 읽으면 모른다
+  const pad = (n) => String(n).padStart(2, '0');                            // 두 자리로
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/**
+ * 이 반복이 목표를 **재고 있나** — 반복을 연 날 이후 범위 기능에 다음 중 하나가 있으면 그렇다:
+ *
+ *   · 판정 실패 기록(종료 코드 ≠ 0) — 목표가 아직 안 됐음을 판정이 보였다
+ *   · 그 기능의 **첫** 판정 기록 — 이 반복에 생긴 기능이다(새 기능은 처음엔 없었다)
+ *
+ * 날짜로 비교한다 — 시작일에 시각이 없으므로, 반복을 연 그날의 이전 기록도 센다. 넓게 세는 쪽이라
+ * 틀려도 예전처럼 동작할 뿐 거짓 알림이 늘지 않는다. 시작일을 못 읽으면 잰다고 본다(알리지 않는다).
+ */
+export function measured(runs, ids, start) {
+  if (!start) return true;                                                  // 시작일을 모르면 짚지 않는다
+  const since = (r) => (localDate(r.at) ?? '') >= start;                    // 반복을 연 날 이후의 기록인가
+  return ids.some((id) => {
+    const mine = runs.filter((r) => r.feature === id);                      // 이 기능의 기록 (덧붙인 순서)
+    if (mine.length === 0) return true;                                     // 아직 판정 전 — 새 기능이다
+    if (since(mine[0])) return true;                                        // 첫 판정이 이 반복 안 — 새 기능이었다
+    return mine.some((r) => since(r) && r.exit !== 0);                      // 이 반복 안에 실패가 있었다
+  });
+}
+
+/**
  * 세 줄 요약. 세션 시작(SessionStart)에 에이전트 컨텍스트로 들어가고, `next --brief` 가 찍는다.
  * 한 곳에서 만든다 — 두 벌이면 한쪽만 고쳐진다.
  */
@@ -168,6 +238,7 @@ export function briefLines(n) {
  *   5. 지금 코드에서 판정이 실패했다            → 구현 (고친다)
  *   6. 판정이 한 번도 안 돌았다                → 구현 (만든다)
  *   7. 판정 뒤로 코드가 바뀌었다               → QA (다시 판정)
+ *   7.5 전부 통과인데 반복 안에 실패·첫 판정 기록이 없다 → 기획 (목표를 잴 판정이 없다)
  *   8. 전부 지금 코드에서 통과 · 커밋 안 된 변경 → 문서화 (STATUS 고치고 커밋)
  *   9. 전부 통과 · 깨끗하다                    → 회고 (반복을 닫는다)
  *
@@ -285,6 +356,16 @@ export function nextActivity(root) {
   if (by('다시 판정').length > 0) {
     const f = by('다시 판정');                                             // 다시 재야 할 기능들
     return result('QA', `판정 뒤로 코드가 바뀌었다 — ${f.join(', ')}`, f.map(done), features);
+  }
+
+  // 7.5 전부 통과인데, 반복을 연 뒤로 범위 기능의 판정이 **한 번도 실패하지 않았고 처음 판정된 것도
+  // 없다** — 이 반복에는 목표를 잴 판정이 없다(목표 가). 하네스 두 번째 반복이 이 상태로 12일 열려
+  // 있었다: 범위가 처음부터 전부 통과라 「회고」 만 말할 수 있었고, 그사이 일은 목표와 무관했다.
+  // 막지 않는다 — 목표가 정말 이미 이뤄진 반복이면 사람이 회고로 닫으면 된다.
+  if (!measured(runs, scoped.map((f) => f.id), iteration.start)) {
+    return result('기획', `반복을 연 뒤(${iteration.start}) 범위 기능의 판정이 실패한 적도, 처음 판정된 적도 없다 — 목표를 잴 판정이 없다`,
+      ['목표가 아직 안 됐음을 보여 주는 판정을 먼저 만든다 — 지금 코드에서 실패하는 시험 사례, 또는 새 기능 줄과 판정 명령',
+       '목표가 이미 이뤄진 것이면 회고로 닫는다(/harness-retro)'], features);
   }
 
   // 8·9. 전부 지금 코드에서 통과 — 커밋 안 된 변경이 있으면 문서화, 깨끗하면 회고.

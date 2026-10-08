@@ -20,7 +20,7 @@
  */
 import { readStdin } from './hook-io.mjs';
 import { recordBaseline } from '../../core/done.mjs';
-import { readIteration, nextActivity, briefLines } from '../../core/cycle.mjs';
+import { readIteration, nextActivity, briefLines, rememberStart } from '../../core/cycle.mjs';
 import { readOff } from '../../core/off.mjs';
 import { topLevel } from '../../core/git.mjs';
 
@@ -31,6 +31,7 @@ try {
   if (root && !readOff().off && !readIteration(root).missing) {
     const n = nextActivity(root);
     if (!n.cannot) process.stdout.write(`${briefLines(n).join('\n')}\n`);
+    if (!n.cannot && input?.session_id) rememberStart(root, input.session_id, n.activity);   // Stop 이 묶음 전환을 잴 기준(목표 나)
   }
 } catch {
   // 위 주석의 예외.

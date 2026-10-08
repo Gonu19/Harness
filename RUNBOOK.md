@@ -2,14 +2,15 @@
 > **읽을 때:** 명령이 필요할 때. 외우거나 다시 만들지 않는다
 > **크기:** 3KB 이하. 명령과 **그 명령이 실패하는 방식**만
 
-# 두 명령
+# 명령
 
 ```bash
 node scripts/verify.mjs                   # 판정이 맞나 (변조 회귀)
 node scripts/gates-report.mjs <저장소>    # 그 판정이 걸려 있나
-node scripts/budget.mjs <저장소>          # 문서가 한도 안인가 (쓰는 중에)
-node scripts/done.mjs F<n>                # 기능 판정 + 기록 (Stop 이 본다)
-node scripts/next.mjs                     # 지금 할 활동 (사실에서 계산)
+node scripts/budget.mjs <저장소>          # 문서가 한도 안인가
+node scripts/done.mjs F<n>                # 기능 판정 + 기록
+node scripts/next.mjs                     # 지금 할 활동
+node scripts/prepush.mjs <저장소>         # 원격에 처음 올리기 전 (D34)
 ```
 
 앞 둘은 하나만 보면 반쪽이다. 종료 코드와 표 읽는 법은 스크립트가 스스로

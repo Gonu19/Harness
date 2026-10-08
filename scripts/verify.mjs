@@ -24,7 +24,7 @@
  * 사용법: node scripts/verify.mjs [--verbose]
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, copyFileSync, chmodSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, copyFileSync, chmodSync, symlinkSync, appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -1319,6 +1319,19 @@ async function verifyApplyTemplate() {
     const differs = Object.keys(DEFAULT_BUDGETS).filter((k) => DEFAULT_BUDGETS[k] !== tplBudgets[k]);
     record(A, 'core 기본 예산과 템플릿 예산 파일이 같다', 'pass', differs.length === 0, `다른 것: ${differs.join(', ')}`);
 
+    // 목표 라 — 이식한 저장소의 .gitignore 가 처음부터 비밀 파일을 막는다. 커밋 게이트가 .env 를
+    // 막긴 하지만, 무시 목록에 없으면 `git add -A` 마다 그 앞까지 와서 막힌다. 예시 파일은 남긴다.
+    spawnSync('git', ['init', '-q', root], { encoding: 'utf8', windowsHide: true });
+    const ignored = (p) => git(root, ['check-ignore', '-q', '--no-index', p]).status === 0;   // git 에게 직접 묻는다
+    record(A, '놓인 .gitignore 가 .env · .env.local · *.pem · *.key 를 막는다', 'pass',
+      ['.env', '.env.local', 'id.pem', 'server.key'].every(ignored), readFileSync(join(root, '.gitignore'), 'utf8'));
+    record(A, '.env.example 은 막지 않는다 — 값이 빈 예시는 커밋한다', 'block', !ignored('.env.example'), '');
+
+    // 목표 다 — 놓인 PRD 의 절마다 「초안」 표식이 있어야 사람이 확인할 자리가 생긴다.
+    const prdPlaced = readFileSync(join(root, 'PRD.md'), 'utf8');
+    const prdDrafts = (prdPlaced.match(/<!-- 확인: 초안 -->/g) ?? []).length;
+    record(A, '놓인 PRD 의 절마다 「확인: 초안」 표식이 있다 (7절)', 'pass', prdDrafts === 7, `표식 ${prdDrafts}개`);
+
     // D13 — 놓인 공용 설정이 **유효한 JSON 이고** ask 규칙을 가진다. 깨진 설정은
     // Claude Code 가 무시할 수 있고, 무시된 권한 규칙은 조용하다.
     let perms = null;
@@ -1574,6 +1587,30 @@ function verifyGatesReport() {
     record(G, '전부 명령이면 → 그렇다고 말한다', 'pass',
       allCmd.code === 0 && allCmd.out.includes('전부 판정 명령이 있다'), allCmd.out.slice(-600));
 
+    // 목표 다 — PRD 절마다 「사람이 확인했나」 표식. Budget 온보딩에서 주제 하나만 받고 나머지(하지 않는
+    // 것·품질 목표 수치·공개 여부)를 에이전트가 혼자 정했다 — 문서에는 그 구별이 없었다. 내용이 좋은지는
+    // 기계가 모르지만, **누가 정했는지는 센다.** 막지 않는다.
+    writeFileSync(join(root, 'PRD.md'),
+      '# PRD\n\n## 목표\n<!-- 확인: 사람 2026-10-08 -->\n무엇\n\n## 하지 않는 것\n<!-- 확인: 초안 -->\n- 무엇\n\n' +
+      '## 핵심 기능\n<!-- 확인: 초안 -->\n\n| # | 기능 | 완료 판정 |\n|---|---|---|\n| F1 | 로그인 | `npm test -- login` |\n');
+    const drafts = runScript(script, [root], { env: wired.env });
+    record(G, '사람이 확인 안 한 PRD 절을 센다 — 이름까지', 'block',
+      drafts.code === 0 && drafts.out.includes('사람 확인    1/3 절') && drafts.out.includes('하지 않는 것 · 핵심 기능'), drafts.out.slice(-700));
+    writeFileSync(join(root, 'PRD.md'),
+      '# PRD\n\n## 핵심 기능\n\n| # | 기능 | 완료 판정 |\n|---|---|---|\n| F1 | 로그인 | `npm test -- login` |\n');
+    // 목표 마 — 모델 한계를 보정하려고 둔 결정은 모델이 좋아지면 족쇄가 된다. 머리말
+    // `model-dependent: "<보정하는 한계>"` 로 표시하고, 표가 그 목록을 보여 준다(모델이 바뀌면 다시 본다).
+    writeFileSync(join(root, 'decisions', 'D1_기본-모델은-작은-것.md'), '---\ntitle: "D1"\nmodel-dependent: "판단력·비용"\n---\n\n## D1\n');
+    writeFileSync(join(root, 'decisions', 'D2_판정-실패는-통과가-아니다.md'), '---\ntitle: "D2"\n---\n\n## D2\n');
+    const tagged = runScript(script, [root], { env: wired.env });
+    record(G, '모델 의존 결정을 표시된 것만 센다', 'block',
+      tagged.code === 0 && tagged.out.includes('모델 의존     1개 — D1') && !/모델 의존.*D2/.test(tagged.out), tagged.out.slice(-700));
+    rmSync(join(root, 'decisions', 'D1_기본-모델은-작은-것.md')); rmSync(join(root, 'decisions', 'D2_판정-실패는-통과가-아니다.md'));
+
+    const noMarks = runScript(script, [root], { env: wired.env });
+    record(G, '표식이 없는 옛 PRD 는 「표식 없음」 — 0 절로 세지 않는다', 'pass',
+      noMarks.code === 0 && noMarks.out.includes('사람 확인    표식 없음'), noMarks.out.slice(-700));
+
     // D11 — 판정 명령이 있는데 Stop 게이트가 없으면 그 게이트는 없는 것이다.
     const noStop = fakeHome(true, { withStop: false });
     const unjudged = runScript(script, [root], { env: noStop.env });
@@ -1657,6 +1694,75 @@ function verifyGatesReport() {
       `exit=${broken.code}\n${broken.err.slice(0, 200)}`);
   } finally {
     for (const p of [root, bare.home, wired.home]) rmSync(p, { recursive: true, force: true });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 목표 라 — 원격에 처음 올리기 전 점검(`scripts/prepush.mjs`). 커밋 게이트는 **새로 들어오는** 줄만
+// 본다. 게이트를 걸기 전의 기록, `--no-verify` 로 지나간 커밋, 지운 파일 속 값은 기록에 남아 있고
+// 푸시하면 그대로 올라간다. 그래서 **기록 전체**를 같은 탐지기로 훑는다. 그리고 `.gitignore` 가
+// 비밀 파일을 막는지, PRD 의 공개 범위가 정해졌는지 본다. 푸시는 하지 않는다 — 사람이 한다.
+// ---------------------------------------------------------------------------
+function verifyPrePush() {
+  const P = 'prepush';
+  const script = join(REPO, 'scripts', 'prepush.mjs');
+  const AWS = 'AKIA' + 'Z7Q2M4X9L1B8C3D5';
+  const mk = () => {
+    const r = mkdtempSync(join(tmpdir(), 'harness-prepush-'));
+    spawnSync('git', ['init', '-q', r], { encoding: 'utf8', windowsHide: true });
+    for (const [k, v] of [['user.email', 'p@h.local'], ['user.name', 'p'], ['commit.gpgsign', 'false']]) git(r, ['config', k, v]);
+    const w = (rel, body) => { const p = join(r, rel); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, body); };
+    const commit = (msg) => { git(r, ['add', '-A']); git(r, ['commit', '-q', '--no-verify', '-m', msg]); };
+    return { r, w, commit };
+  };
+  const goodIgnore = '.env\n.env.*\n!.env.example\n*.pem\n*.key\n';
+  const prd = (v) => `# PRD\n\n## 데이터와 공개\n\n- 저장소 공개 범위: ${v}\n`;
+  const roots = [];
+  try {
+    // 깨끗한 저장소 — 통과하고, 공개 범위와 사람이 할 명령을 말한다.
+    const a = mk(); roots.push(a.r);
+    a.w('.gitignore', goodIgnore); a.w('PRD.md', prd('나만')); a.w('src/a.js', '1\n'); a.commit('시작');
+    const clean = runScript(script, [a.r]);
+    record(P, '깨끗한 기록 · 비밀 파일 무시 · 공개 범위 있음 → 통과(exit 0)', 'pass',
+      clean.code === 0 && clean.out.includes('나만') && clean.out.includes('--private'), clean.out + clean.err);
+    // 값에 설명이 붙어도(「공개 — 누구나」) 첫 낱말로 가른다 — 같음 비교면 공개 저장소에 --private 를 권했다.
+    const pub = mk(); roots.push(pub.r);
+    pub.w('.gitignore', goodIgnore); pub.w('PRD.md', prd('공개 — 누구나 읽는다')); pub.commit('시작');
+    const pubOut = runScript(script, [pub.r]);
+    record(P, '공개 범위에 설명이 붙어도 「공개」 면 --public', 'block', pubOut.out.includes('--public') && !pubOut.out.includes('--private'), pubOut.out);
+
+    // 지운 파일 속 키 — 지금 트리에는 없지만 기록에 있다.
+    const b = mk(); roots.push(b.r);
+    b.w('.gitignore', goodIgnore); b.w('PRD.md', prd('공개')); b.w('deploy.md', `KEY=${AWS}\n`); b.commit('배포 메모');
+    rmSync(join(b.r, 'deploy.md')); b.commit('지움');
+    const hist = runScript(script, [b.r]);
+    record(P, '지운 파일에 남은 키 → 기록에서 찾아 막는다(exit 1)', 'block',
+      hist.code === 1 && hist.out.includes('AWS 액세스 키') && hist.out.includes('deploy.md'), hist.out + hist.err);
+    record(P, '찾은 키를 원문으로 찍지 않는다', 'pass', !(hist.out + hist.err).includes(AWS), '');
+
+    // 한 번이라도 커밋된 .env.
+    const c = mk(); roots.push(c.r);
+    c.w('.gitignore', goodIgnore); c.w('PRD.md', prd('동료')); c.w('.env.local', 'X=1\n'); git(c.r, ['add', '-f', '.env.local']); c.commit('실수');
+    const env = runScript(script, [c.r]);
+    record(P, '기록에 .env 파일이 있으면 → 막는다', 'block', env.code === 1 && env.out.includes('.env.local'), env.out + env.err);
+
+    // .gitignore 가 비밀 파일을 안 막는다.
+    const d = mk(); roots.push(d.r);
+    d.w('.gitignore', 'node_modules/\n'); d.w('PRD.md', prd('나만')); d.commit('시작');
+    const ign = runScript(script, [d.r]);
+    record(P, '.gitignore 가 .env · *.pem 을 안 막으면 → 막는다', 'block', ign.code === 1 && ign.out.includes('.gitignore'), ign.out + ign.err);
+
+    // 공개 범위를 안 정했다 — 막지는 않지만 사람에게 물으라고 한다.
+    const e = mk(); roots.push(e.r);
+    e.w('.gitignore', goodIgnore); e.w('PRD.md', prd('<채울 것: 나만 · 동료 · 공개>')); e.commit('시작');
+    const vis = runScript(script, [e.r]);
+    record(P, '공개 범위가 비었으면 → 사람에게 묻는다고 말한다', 'pass', vis.out.includes('사람에게 묻는다'), vis.out + vis.err);
+
+    const outside = mkdtempSync(join(tmpdir(), 'harness-nogit-')); roots.push(outside);
+    const nogit = runScript(script, [outside]);
+    record(P, 'git 저장소가 아니면 → 판정 불가(exit 2)', 'block', nogit.code === 2, `exit=${nogit.code}`);
+  } finally {
+    for (const r of roots) rmSync(r, { recursive: true, force: true });
   }
 }
 
@@ -2329,6 +2435,64 @@ function verifyNext() {
     const nogit = runScript(next, [outside]);
     record(N, 'git 저장소가 아니면 → 계산 불가(exit 2)', 'block', nogit.code === 2, `exit=${nogit.code}`);
     rmSync(outside, { recursive: true, force: true });
+
+    // 목표 가 — 반복을 연 뒤로 범위 기능의 판정이 **한 번도 실패하지 않았고 새로 판정된 것도 없으면**
+    // 그 반복에는 목표를 잴 판정이 없다. 하네스 두 번째 반복(09-23~10-05)이 그랬다 — 범위가 처음부터
+    // 전부 통과라 12일 동안 「회고」 만 말할 수 있었다. 막지 않고 「기획」 으로 알린다.
+    const quietRoot = mkdtempSync(join(tmpdir(), 'harness-noredd-'));
+    const qw = (rel, body) => { const p = join(quietRoot, rel); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, body); };
+    spawnSync('git', ['init', '-q', quietRoot], { encoding: 'utf8', windowsHide: true });
+    for (const [k, v] of [['user.email', 'q@h.local'], ['user.name', 'q'], ['commit.gpgsign', 'false']]) git(quietRoot, ['config', k, v]);
+    qw('PRD.md', '# PRD\n\n## 핵심 기능\n\n| # | 기능 | 완료 판정 |\n|---|---|---|\n| F1 | 더하기 | `node -e "process.exit(0)"` |\n');
+    qw('src/add.js', '1\n');
+    qw('STATUS.md', '# 상태\n\n## 이번 반복\n\n- 시작: 2026-09-01\n- 목표: 더하기가 빨라진다\n- 기능: F1\n');
+    git(quietRoot, ['add', '-A']); git(quietRoot, ['commit', '-q', '-m', '시작']);
+    runScript(done, ['F1', quietRoot]);                                                         // 통과 기록 하나
+    const qlog = join(quietRoot, '.git', 'harness', 'done.jsonl');                               // 그 기록을
+    writeFileSync(qlog, readFileSync(qlog, 'utf8').replace(/"at":"[^"]+"/, '"at":"2026-08-01T00:00:00.000Z"'));   // 반복 전으로 옮긴다
+    const quiet2 = runScript(next, [quietRoot]);
+    record(N, '반복 뒤로 판정 실패도 첫 판정도 없으면 → 기획 (목표를 잴 판정이 없다)', 'pass',
+      quiet2.code === 0 && quiet2.out.includes('다음  기획') && quiet2.out.includes('목표를 잴 판정이 없다'), quiet2.out);
+    // 짝 — 반복 안에서 실패한 판정이 한 번이라도 있으면 목표를 재고 있는 것이다. 평소 흐름(회고)으로.
+    appendFileSync(qlog, `${JSON.stringify({ at: new Date().toISOString(), feature: 'F1', command: 'x', exit: 1, tree: '0'.repeat(40) })}\n`);
+    const red = runScript(next, [quietRoot]);
+    record(N, '반복 안에 판정 실패 기록이 있으면 → 평소 흐름 (회고)', 'pass', red.code === 0 && red.out.includes('다음  회고'), red.out);
+    rmSync(quietRoot, { recursive: true, force: true });
+
+    // 목표 나 — 세션 안에서 활동 **묶음**(정하기 · 만들기 · 닫기)이 바뀌면 사람에게 한 번 알린다.
+    // `/clear`·`/model` 은 사람만 한다 — 그래서 모델이 아니라 사람에게(`systemMessage`). 구현↔QA 는
+    // 같은 작업 고리라 알리지 않는다. 같은 전환은 두 번 말하지 않는다. 막지 않는다(exit 0).
+    const shiftRoot = mkdtempSync(join(tmpdir(), 'harness-shift-'));
+    const sw = (rel, body) => { const p = join(shiftRoot, rel); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, body); };
+    spawnSync('git', ['init', '-q', shiftRoot], { encoding: 'utf8', windowsHide: true });
+    for (const [k, v] of [['user.email', 'w@h.local'], ['user.name', 'w'], ['commit.gpgsign', 'false']]) git(shiftRoot, ['config', k, v]);
+    const shiftPrd = '# PRD\n\n## 핵심 기능\n\n| # | 기능 | 완료 판정 |\n|---|---|---|\n| F1 | 더하기 | `node -e "process.exit(0)"` |\n';
+    sw('PRD.md', shiftPrd);
+    sw('STATUS.md', '# 상태\n\n## 이번 반복\n\n- 시작: 2026-09-01\n- 목표: 더하기가 된다\n- 기능: F1\n');
+    const stopIn = (cwd) => runHook(HOOK.stop, { hook_event_name: 'Stop', session_id: 'w1', cwd, stop_hook_active: true }, cwd);
+    runHook(HOOK.baseline, { hook_event_name: 'SessionStart', session_id: 'w1', cwd: shiftRoot }, shiftRoot);   // 시작: 구현(새 프로젝트)
+    sw('src/a.js', '1\n'); runScript(done, ['F1', shiftRoot]); sw('src/a.js', '2\n');                           // 판정 뒤 코드가 바뀜 → QA
+    const sameGroup = stopIn(shiftRoot);
+    record(N, '구현 → QA 는 같은 묶음 — 알리지 않는다', 'block', sameGroup.code === 0 && !sameGroup.out.includes('systemMessage'), sameGroup.out);
+    sw('PRD.md', '# PRD\n\n<채울 것: 목표>\n\n' + shiftPrd.slice(6));                                            // 채울 칸 → 기획
+    const shifted = stopIn(shiftRoot);
+    record(N, '만들기 → 정하기로 바뀌면 사람에게 /clear 를 알린다 (막지 않는다)', 'pass',
+      shifted.code === 0 && shifted.out.includes('systemMessage') && shifted.out.includes('→ 기획') && shifted.out.includes('/clear'), shifted.out);
+    const again2 = stopIn(shiftRoot);
+    record(N, '같은 묶음에 머물면 다시 알리지 않는다', 'block', again2.code === 0 && !again2.out.includes('systemMessage'), again2.out);
+    // 오가는 작업 — 정하기 → 만들기 → 정하기. 두 번째 「만들기 → 정하기」 는 이미 말한 전환이다.
+    sw('PRD.md', shiftPrd);                                                                                    // 칸을 채운다 → 만들기
+    const back = stopIn(shiftRoot);
+    record(N, '정하기 → 만들기는 새 전환 — 알린다', 'pass', back.out.includes('systemMessage') && back.out.includes('기획 →'), back.out);
+    sw('PRD.md', '# PRD\n\n<채울 것: 목표>\n\n' + shiftPrd.slice(6));                                            // 다시 기획
+    const flip = stopIn(shiftRoot);
+    record(N, '오가며 같은 묶음 전환이 되풀이되면 두 번째는 알리지 않는다', 'block', flip.code === 0 && !flip.out.includes('systemMessage'), flip.out);
+    const plainStop = mkdtempSync(join(tmpdir(), 'harness-plainstop-'));
+    spawnSync('git', ['init', '-q', plainStop], { encoding: 'utf8', windowsHide: true });
+    const plainOut = stopIn(plainStop);
+    record(N, '하네스 없는 저장소의 Stop 은 알리지 않는다', 'block', plainOut.code === 0 && plainOut.out.trim() === '', plainOut.out);
+    rmSync(plainStop, { recursive: true, force: true });
+    rmSync(shiftRoot, { recursive: true, force: true });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -2399,6 +2563,7 @@ const SUITES = [
   ['recovery', () => verifyRecovery()],
   ['next', () => verifyNext()],
   ['prereq-notice', () => verifyNotice()],
+  ['prepush', () => verifyPrePush()],
 ];
 const onlyIndex = process.argv.indexOf('--only');
 const ONLY = onlyIndex >= 0

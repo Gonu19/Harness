@@ -26,7 +26,7 @@ AI 코딩 에이전트가 **기획 → 구현 → QA → 문서화를 반복해 
 
 | # | 기능 | 완료 판정 |
 |---|---|---|
-| F1 | **게이트** — 편집 직후·커밋 전·턴 끝 | `node scripts/verify.mjs --only guard-migrations,commit-checklist,git-command,edit-check,edit-check-run,script-writes,git-hooks,budget,stop-check,block-log,prereq-notice` |
+| F1 | **게이트** — 편집 직후·커밋 전·턴 끝 | `node scripts/verify.mjs --only guard-migrations,commit-checklist,git-command,edit-check,edit-check-run,script-writes,git-hooks,budget,stop-check,block-log,prereq-notice,prepush` |
 | F2 | **이식** — 스크립트가 놓고 `/harness-init` 이 채운다 | `node scripts/verify.mjs --only apply-template,claude-install,e2e-이식` · 스킬은 첫 실제 이식이 판정 |
 | F3 | **반복** — `/harness-retro` 가 닫는다 | `node scripts/verify.mjs --only gates-report` 의 반복 지표까지 · 스킬은 `dec91b6` 회고로 봤다 |
 | F4 | **생존 판정** — "깔았다" 와 "돈다" 를 가른다 | `node scripts/verify.mjs --only gates-report` |
@@ -52,6 +52,12 @@ AI 코딩 에이전트가 **기획 → 구현 → QA → 문서화를 반복해 
 | Q3 | **에이전트에 묶이지 않는다** | git 계층만으로 커밋 확인·마이그레이션 보호가 돈다(`verify` git-hooks) |
 | Q4 | **세션 컨텍스트가 작다** | 항상 읽는 문서 각 3KB 이하(`budget` exit 0) |
 | Q5 | **활동을 선언하지 않는다** — 선언은 낡는다(`D5`) | `next` 의 판단이 PRD·판정 기록·git 상태만으로 나온다(`verify` next) |
+
+## 데이터와 공개
+<!-- 확인: 사람 2026-10-08 -->
+
+- 다루는 데이터: 민감한 것 없음 — 코드와 문서뿐. 시험용 가짜 키는 실행 중에 조립한다(`verify`)
+- 저장소 공개 범위: 공개 — 읽는 사람은 나 · 동료 · 공개 모두(2026-10-08 사람이 답함)
 
 ## 제약
 

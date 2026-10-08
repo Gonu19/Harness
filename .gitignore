@@ -3,3 +3,14 @@ node_modules/
 
 # 개인 설정 — 모델·규칙 제외. 전역 제외 설정에 기대지 않는다(없는 기계에서 커밋된다)
 .claude/settings.local.json
+
+# 비밀 파일 — 이식본과 같은 기본값(D34). 값이 빈 예시는 커밋한다
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+*.pem
+*.key
+*.p12
+*.pfx

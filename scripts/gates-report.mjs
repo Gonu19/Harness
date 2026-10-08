@@ -147,6 +147,55 @@ function readFeatures(root) {
   return { features: rows.map((f) => ({ id: f.id, has: f.command !== null })) };
 }
 
+/**
+ * PRD 절마다 `<!-- 확인: 초안 -->` / `<!-- 확인: 사람 YYYY-MM-DD -->` 표식을 센다(목표 다).
+ *
+ * 내용이 좋은지는 모른다 — **누가 정했는지**만 센다. 에이전트가 주제 하나만 받고 나머지 요구를
+ * 혼자 정해도 문서에는 그 구별이 없었다(Budget 온보딩). 표식이 하나도 없으면 「0 절」 이 아니라
+ * 「표식 없음」 이다 — 옛 PRD 와 전부 초안인 PRD 를 섞지 않는다. PRD 가 없거나 못 읽으면 null
+ * (그 사실은 핵심 기능 줄이 이미 말한다).
+ */
+function readConfirm(root) {
+  // PRD 를 읽는다 — 주석을 지우지 않는다. 표식이 주석이다.
+  let text;                                                               // PRD 본문
+  try { text = readFileSync(join(root, 'PRD.md'), 'utf8'); } catch { return null; }
+
+  // 절(`## `)마다 표식을 찾는다. 표식이 없는 절은 세지 않는다.
+  const out = { total: 0, human: 0, drafts: [] };                          // 센 결과
+  for (const sec of text.split(/^## /m).slice(1)) {
+    const name = sec.split('\n')[0].trim();                                // 절 이름
+    const m = /<!--\s*확인:\s*(초안|사람)[^>]*-->/.exec(sec);              // 그 절의 표식
+    if (!m) continue;
+    out.total += 1;                                                        // 표식이 있는 절
+    if (m[1] === '사람') out.human += 1; else out.drafts.push(name);        // 사람이 확인했나 · 아직 초안인가
+  }
+  return out;
+}
+
+/**
+ * 머리말에 `model-dependent:` 가 있는 결정의 번호들(목표 마).
+ *
+ * 하네스의 규칙은 둘로 갈린다 — 사실을 확인하는 것(판정 실패는 통과가 아니다 · 비밀값)은 모델과
+ * 무관하고, **모델의 한계를 보정하는 것**(한 번에 한 활동 · 문서 예산 · 서브에이전트 제한)은 모델이
+ * 좋아지면 족쇄가 된다. 뒤집힐 조건은 결정마다 있지만, 모델이 바뀌었을 때 그것을 다시 보라는
+ * 신호가 없었다. 이 목록이 그 신호다. 못 읽은 파일은 건너뛴다(보여 주기만 한다).
+ */
+function modelDependent(root) {
+  const dir = join(root, 'decisions');                                    // 결정 디렉터리
+  let files;
+  try { files = readdirSync(dir); } catch { return []; }
+  return files
+    .filter((f) => /^D\d+_.*\.md$/.test(f))                                // 결정 파일만
+    .filter((f) => {
+      try {
+        const head = /^---\n([\s\S]*?)\n---/.exec(readFileSync(join(dir, f), 'utf8').replace(/\r\n/g, '\n'))?.[1] ?? '';   // 머리말
+        return /^model-dependent:\s*\S/m.test(head);                       // 표시가 있나
+      } catch { return false; }
+    })
+    .map((f) => f.split('_')[0])                                           // 번호만
+    .sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));              // 번호순
+}
+
 /** 닫힌 결정 수. `_`·`README` 로 시작하는 것은 결정이 아니다. */
 function countDecisions(root) {
   const dir = join(root, 'decisions');
@@ -518,7 +567,18 @@ if (!ledger.missing) {
       console.log(`  핵심 기능      ${fe.features.length}개` +
         (without.length ? ` · 판정 명령 없는 것 ${without.length}개 (${without.join(', ')})` : ' · 전부 판정 명령이 있다'));
     }
+    const confirm = readConfirm(target);                                   // PRD 절마다 누가 정했나(목표 다)
+    if (confirm) {
+      console.log(confirm.total === 0
+        ? '  사람 확인    표식 없음 — 누가 정했는지 모른다 (옛 PRD 면 절마다 <!-- 확인: … --> 를 단다)'
+        : `  사람 확인    ${confirm.human}/${confirm.total} 절` +
+          (confirm.drafts.length ? ` — 초안: ${confirm.drafts.join(' · ')}` : ' — 전부 사람이 확인했다'));
+    }
     console.log(`  닫힌 결정      ${closedCount === null ? '(못 읽음)' : `${closedCount}개`}`);
+    const leaning = modelDependent(target);                                // 모델 한계를 보정하는 결정(목표 마)
+    if (leaning.length > 0) {
+      console.log(`  모델 의존     ${leaning.length}개 — ${leaning.join(' · ')}  (쓰는 모델이 바뀌면 뒤집힐 조건을 다시 본다)`);
+    }
   }
 }
 

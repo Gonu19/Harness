@@ -195,7 +195,7 @@ function prune(dir) {
   const old = Date.now() - 30 * 86400000;                                // 한 달 전
   try {
     for (const f of readdirSync(dir)) {
-      if (!/^(session|notice)-/.test(f)) continue;                       // 세션 기준점과 알림 표식(D27)만 — 판정 기록은 안 건드린다
+      if (!/^(session|notice|shift)-/.test(f)) continue;                 // 세션 기준점·알림 표식(D27)·활동 기록(목표 나)만 — 판정 기록은 안 건드린다
       const p = join(dir, f);                                            // 그 파일
       if (statSync(p).mtimeMs < old) rmSync(p, { force: true });         // 한 달 지났으면 지운다
     }

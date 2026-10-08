@@ -12,6 +12,7 @@
  */
 import { readStdin, parseInput, notMine, emit, guard } from './hook-io.mjs';
 import { checkStop } from '../../core/done.mjs';
+import { activityShift, GROUP } from '../../core/cycle.mjs';
 import { topLevel } from '../../core/git.mjs';
 
 await guard('stop-check', async () => {
@@ -21,9 +22,21 @@ await guard('stop-check', async () => {
   const root = topLevel(input?.cwd || process.cwd());
   if (!root) notMine();
 
-  emit(checkStop({
-    root,
-    sessionId: input?.session_id ?? 'unknown',
-    stopActive: input?.stop_hook_active === true,
-  }));
+  // 완료 판정을 묻는다(D11). 막을 것이면 그것만 말한다 — 알림을 섞으면 막는 이유가 묻힌다.
+  const sessionId = input?.session_id ?? 'unknown';                      // 이 세션
+  const verdict = checkStop({ root, sessionId, stopActive: input?.stop_hook_active === true });
+  if (verdict.verdict !== 'pass' && verdict.verdict !== 'skip') emit(verdict);
+
+  // 활동 묶음이 바뀌었으면 **사람에게** 한 번 알린다(목표 나). `/clear`·`/model` 은 사람만 한다 —
+  // 그래서 모델 컨텍스트가 아니라 `systemMessage` 다. 막지 않는다. 계산 실패는 조용하다(알림일 뿐).
+  let shift = null;
+  try { shift = activityShift(root, sessionId); } catch { /* 알림 실패는 판정과 무관하다 */ }
+  if (shift) {
+    const to = GROUP[shift.to];                                          // 새 묶음
+    const model = to === '정하기' ? '구조·경계를 정하는 기획이면 Opus' : 'Sonnet 이면 충분하다';
+    process.stdout.write(JSON.stringify({ systemMessage:
+      `[harness] 활동이 바뀌었다: ${shift.from} → ${shift.to} (${GROUP[shift.from]} → ${to}). ` +
+      `STATUS.md 를 쓰고 /clear 를 권한다 — 사람만 할 수 있다. 모델: ${model}(D1)` }));
+  }
+  emit(verdict);
 });

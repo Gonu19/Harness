@@ -2,11 +2,13 @@
 > **읽을 때:** 세션 시작 직후
 > **크기:** 3KB 이하. 넘으면 `.claude/rules/` 나 `decisions/` 로 갈 때가 된 것이다
 
-# 지금 상태 (2026-10-06)
+# 지금 상태 (2026-10-08)
 
 ## 이번 반복
 
-- 닫힘: 2026-10-06 — 다음 목표를 사람이 정하면 연다
+- 시작: 2026-10-08
+- 목표: 가~마(`D32`~`D35`)가 각각 `verify` 사례로 먼저 실패하고, 고친 뒤 통과한다
+- 기능: F1, F2, F4, F6
 
 ## 구조
 
@@ -21,32 +23,27 @@
 | `commit-checklist` | Bash·PowerShell 가로채기(heredoc 메시지 읽음) | `commit-msg` |
 | `edit-check` | Java · TS `tsc` · Py `ast.parse`/mypy | 없다(느려서 값을 잃는다) |
 | `guard-script-writes` | python 파일 쓰기 차단(`D6`) | 없다(쓴 방법을 모른다) |
-| `stop-check` | 턴 끝 — 판정 기록 없으면 한 번 막음(`D11`) | 없다(턴을 모른다) |
-| 비밀값(`D18`) | `commit-checklist` 안에서 | `pre-commit` |
+| `stop-check` | 판정 기록 없으면 한 번 막음(`D11`) · 활동 묶음 전환 알림(`D32`) | 없다(턴을 모른다) |
+| 비밀값(`D18`) | `commit-checklist` 안에서 · 첫 푸시 전 기록 전체(`prepush`, `D34`) | `pre-commit` |
 
-실제 발화 확인 — 위 전부. TS `tsc` 는 Budget(10-06)에서, 비동기(`asyncRewake`)로 늦게 온다.
+실제 발화 확인 — 위 전부(묶음 알림 제외). TS `tsc` 는 Budget(10-06)에서, 비동기로 늦게 온다.
 경로는 `harness-gates.json` 선언, 기본 `src/`(`D17`).
 
 ## 이식 — 스크립트가 놓고 스킬이 채운다 (`D4`)
 
-`apply-template` · **두 계층 `install`** · `gates-report` · `/harness-init`.
-절차는 `docs/이식-절차.md`. 이식본은 하네스를 `$HARNESS_HOME` 으로 부른다.
-
-`/harness-init` 첫 실제 이식 — 2026-10-05, `C:\Inbox\project\Budget`.
-사이클(이끈다·지킨다·남긴다)이 무엇이 왜인지는 `PRD.md` 와 `ls decisions/`.
+`apply-template` · **두 계층 `install`** · `gates-report` · `/harness-init`. 절차는 `docs/이식-절차.md`.
+첫 실제 이식 — 2026-10-05, `C:\Inbox\project\Budget`.
 
 ## 다음
 
-`node scripts/next.mjs`. 결함 수정 반복은 회고로 닫혔다(`git log --grep '^회고:' -1`). 제안된 다음 목표 —
-가) 반복 동안 범위 기능의 판정 실패 기록이 없으면 「목표를 잴 판정이 없다」 고 알린다
-나) 활동 묶음(정하기·만들기·닫기)이 바뀌면 사람에게 `/clear` 를 알린다 — 사람이 정한다.
-⑥(전체 `verify` 가 판정 기록을 남긴다)만 회귀가 없다 — 손으로 확인했다.
+`node scripts/next.mjs`. 다음 반복 후보 — README 템플릿 · 프로젝트 → 하네스 피드백 모으기 ·
+단순화 정리 · GitHub 이슈로 결정 기록 보기(검토 중).
 
 ## 막힌 것 · 미확인
 
-- **실제 Gradle 미검증.** 스텁으로 태스크 분기와 종료 코드까지. 실제 tsc 는
-  `HARNESS_REAL_TSC` 를 주면 `verify` 가 돌린다 — 없으면 건너뜀을 찍는다
-- **편집 시 알림(`D27`)이 모델에 닿는지 못 봤다.** `install --apply` 뒤 새 세션에서
-  PRD 빈 칸이 있는 저장소의 `src/` 를 고쳐 본다. 안 닿으면 훅을 지운다
-- **도구 계층이 못 읽는 커밋이 둘 남았다** — 스크립트 파일 안의 커밋, 값을 모르는
-  `bash -c "$변수"`. 일부러다(`D23`). git 계층이 받는다
+- **실제 Gradle 미검증.** 실제 tsc 는 `HARNESS_REAL_TSC` 를 주면 `verify` 가 돌린다
+- **사람에게 가는 알림 둘이 실제로 보이는지 못 봤다** — 편집 시 알림(`D27`, 모델에게)과
+  활동 묶음 전환(`D32`, 사람에게 `systemMessage`). 새 세션에서 본다. 안 보이면 지운다
+- **⑥ 전체 `verify` 의 판정 기록은 회귀가 없다** — 손으로 확인했다
+- **도구 계층이 못 읽는 커밋이 둘** — 스크립트 파일 안의 커밋, 값을 모르는 `bash -c "$변수"`.
+  일부러다(`D23`). git 계층이 받는다
