@@ -161,11 +161,13 @@ function readConfirm(root) {
   try { text = readFileSync(join(root, 'PRD.md'), 'utf8'); } catch { return null; }
 
   // 절(`## `)마다 표식을 찾는다. 표식이 없는 절은 세지 않는다.
-  const out = { total: 0, human: 0, drafts: [] };                          // 센 결과
+  // 표식 없는 절도 센다 — 표식 있는 절만 세면 일부만 단 PRD 가 「전부 확인」 으로 보인다.
+  const out = { total: 0, sections: 0, human: 0, drafts: [], unmarked: [] }; // 센 결과
   for (const sec of text.split(/^## /m).slice(1)) {
     const name = sec.split('\n')[0].trim();                                // 절 이름
+    out.sections += 1;                                                     // 절 전체
     const m = /<!--\s*확인:\s*(초안|사람)[^>]*-->/.exec(sec);              // 그 절의 표식
-    if (!m) continue;
+    if (!m) { out.unmarked.push(name); continue; }                         // 표식이 없다 — 누가 정했는지 모른다
     out.total += 1;                                                        // 표식이 있는 절
     if (m[1] === '사람') out.human += 1; else out.drafts.push(name);        // 사람이 확인했나 · 아직 초안인가
   }
@@ -571,8 +573,10 @@ if (!ledger.missing) {
     if (confirm) {
       console.log(confirm.total === 0
         ? '  사람 확인    표식 없음 — 누가 정했는지 모른다 (옛 PRD 면 절마다 <!-- 확인: … --> 를 단다)'
-        : `  사람 확인    ${confirm.human}/${confirm.total} 절` +
-          (confirm.drafts.length ? ` — 초안: ${confirm.drafts.join(' · ')}` : ' — 전부 사람이 확인했다'));
+        : `  사람 확인    ${confirm.human}/${confirm.sections} 절` +
+          (confirm.drafts.length ? ` — 초안: ${confirm.drafts.join(' · ')}` : '') +
+          (confirm.unmarked.length ? ` — 표식 없음: ${confirm.unmarked.join(' · ')}` : '') +
+          (!confirm.drafts.length && !confirm.unmarked.length ? ' — 전부 사람이 확인했다' : ''));
     }
     console.log(`  닫힌 결정      ${closedCount === null ? '(못 읽음)' : `${closedCount}개`}`);
     const leaning = modelDependent(target);                                // 모델 한계를 보정하는 결정(목표 마)

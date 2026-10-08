@@ -1607,6 +1607,17 @@ function verifyGatesReport() {
       tagged.code === 0 && tagged.out.includes('모델 의존     1개 — D1') && !/모델 의존.*D2/.test(tagged.out), tagged.out.slice(-700));
     rmSync(join(root, 'decisions', 'D1_기본-모델은-작은-것.md')); rmSync(join(root, 'decisions', 'D2_판정-실패는-통과가-아니다.md'));
 
+    // 표식이 **일부만** 있는 PRD — 표식 있는 절만 세면 「1/1 — 전부 확인」 이 된다(하네스 PRD 가 그랬다).
+    writeFileSync(join(root, 'PRD.md'),
+      '# PRD\n\n## 목표\n무엇\n\n## 데이터와 공개\n<!-- 확인: 사람 2026-10-08 -->\n- 공개\n\n' +
+      '## 핵심 기능\n\n| # | 기능 | 완료 판정 |\n|---|---|---|\n| F1 | 로그인 | `npm test -- login` |\n');
+    const partial = runScript(script, [root], { env: wired.env });
+    record(G, '표식이 일부만 있으면 표식 없는 절도 센다 — 「전부 확인」 이라 하지 않는다', 'block',
+      partial.out.includes('사람 확인    1/3 절') && partial.out.includes('표식 없음: 목표 · 핵심 기능') && !partial.out.includes('전부 사람이 확인'),
+      partial.out.slice(-700));
+
+    writeFileSync(join(root, 'PRD.md'),
+      '# PRD\n\n## 핵심 기능\n\n| # | 기능 | 완료 판정 |\n|---|---|---|\n| F1 | 로그인 | `npm test -- login` |\n');   // 표식이 하나도 없는 옛 PRD
     const noMarks = runScript(script, [root], { env: wired.env });
     record(G, '표식이 없는 옛 PRD 는 「표식 없음」 — 0 절로 세지 않는다', 'pass',
       noMarks.code === 0 && noMarks.out.includes('사람 확인    표식 없음'), noMarks.out.slice(-700));
