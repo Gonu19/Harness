@@ -47,6 +47,9 @@ process.env.HARNESS_BLOCK_LOG = BLOCK_LOG;
 const OFF_FILE = join(dirname(BLOCK_LOG), 'harness-off');
 process.env.HARNESS_OFF_FILE = OFF_FILE;
 
+// 이식 회귀가 `apply-template` 을 돌리면 이식된 프로젝트 목록(F8)에 임시 경로가 쌓인다 — 사람의 목록이 아니라 임시 파일로.
+process.env.HARNESS_PROJECTS = join(dirname(BLOCK_LOG), 'harness-projects.json');
+
 const CC = join(REPO, 'adapters', 'claude-code');
 const HOOK = {
   edit: join(CC, 'edit-check.mjs'),
@@ -1778,6 +1781,140 @@ function verifyPrePush() {
 }
 
 // ---------------------------------------------------------------------------
+// F7 — 토큰 관측(`scripts/tokens.mjs`). 세션 기록의 형식은 공식 약속이 아니라서 **가짜 기록**을 만들어 잰다.
+// 같은 메시지가 내용 조각마다 여러 줄로 남는 것을 한 번만 센다 · 못 읽으면 0 이 아니라 「못 읽었다」 ·
+// 깨진 줄은 건너뛰고 센 줄 수를 말한다 · 대화 내용은 출력에 나오지 않는다.
+// ---------------------------------------------------------------------------
+function verifyTokens() {
+  const T = 'tokens';
+  const script = join(REPO, 'scripts', 'tokens.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'harness-tokens-'));
+  try {
+    const SECRET = '비밀대화내용-ZXQ';                                                       // 출력에 나오면 안 되는 글자
+    const asst = (id, at, u, content = [{ type: 'text', text: SECRET }]) =>
+      JSON.stringify({ type: 'assistant', timestamp: at, message: { id, content, usage: u } });
+    const lines = [
+      asst('msg_A', '2026-10-01T00:00:00Z', { input_tokens: 2, cache_creation_input_tokens: 100, cache_read_input_tokens: 900, output_tokens: 12000 },
+        [{ type: 'tool_use', id: 'tu1', name: 'Read', input: {} }]),
+      asst('msg_A', '2026-10-01T00:00:01Z', { input_tokens: 2, cache_creation_input_tokens: 100, cache_read_input_tokens: 900, output_tokens: 12000 }),   // 같은 메시지의 다음 조각
+      asst('msg_A', '2026-10-01T00:00:02Z', { input_tokens: 2, cache_creation_input_tokens: 100, cache_read_input_tokens: 900, output_tokens: 12000 }),
+      JSON.stringify({ type: 'user', timestamp: '2026-10-01T00:00:03Z', message: { content: [{ type: 'tool_result', tool_use_id: 'tu1', content: SECRET.repeat(500) }] } }),
+      '{이건 깨진 줄',
+      JSON.stringify({ type: 'system', subtype: 'compact_boundary', timestamp: '2026-10-05T00:00:00Z' }),
+      asst('msg_B', '2026-10-08T00:00:00Z', { input_tokens: 3, cache_creation_input_tokens: 50, cache_read_input_tokens: 1500, output_tokens: 8000 }),
+    ];
+    const file = join(dir, 'a.jsonl');
+    writeFileSync(file, lines.join('\n'));
+
+    const r = runScript(script, ['--file', file]);
+    record(T, '같은 message.id 세 줄은 한 호출 — 호출 2 · 시작 1.0k · 최대 1.6k · 출력 20.0k', 'pass',
+      r.code === 0 && r.out.includes('호출 2 ') && r.out.includes('시작 1.0k') && r.out.includes('최대 1.6k') && r.out.includes('출력 20.0k'), r.out + r.err);
+    record(T, '압축 표식 한 줄 → 압축 1번', 'pass', r.out.includes('압축 1번'), r.out);
+    record(T, '깨진 줄은 건너뛰고 센다 · 큰 도구 출력은 크기와 도구 이름만', 'pass',
+      r.out.includes('깨진 줄 1개') && r.out.includes('Read 5.0k자'), r.out);
+    record(T, '대화 내용 글자가 출력에 나오지 않는다', 'block', !(r.out + r.err).includes(SECRET), r.out);
+
+    const win = runScript(script, ['--file', file, '--since', '2026-10-05']);
+    record(T, '--since 창 — 10-05 이후는 호출 1 · 압축 1', 'pass', win.code === 0 && win.out.includes('호출 1 ') && win.out.includes('압축 1번'), win.out + win.err);
+
+    const nousage = join(dir, 'b.jsonl');
+    writeFileSync(nousage, `${JSON.stringify({ type: 'user', timestamp: '2026-10-01T00:00:00Z', message: { content: 'hi' } })}\n`);
+    const none = runScript(script, ['--file', nousage]);
+    record(T, 'usage 가 없는 기록 → 「못 읽었다」 exit 2 (0 이 아니다)', 'block', none.code === 2 && (none.out + none.err).includes('읽지 못했다'), none.out + none.err);
+    const gone = runScript(script, ['--file', join(dir, '없다.jsonl')]);
+    record(T, '기록 파일이 없다 → exit 2', 'block', gone.code === 2, `exit=${gone.code}`);
+    const badWin = runScript(script, ['--file', file, '--since', '어제']);
+    record(T, '--since 형식이 틀리면 → exit 2', 'block', badWin.code === 2, `exit=${badWin.code}`);
+
+    // 저장소 → 프로젝트 디렉터리 찾기. 가짜 홈에 그 이름으로 놓는다.
+    const repo = join(dir, 'repo'); mkdirSync(repo);
+    spawnSync('git', ['init', '-q', repo], { encoding: 'utf8', windowsHide: true });
+    const home = join(dir, 'home');
+    const pdir = join(home, '.claude', 'projects', resolve(repo).replace(/[^a-zA-Z0-9]/g, '-'));
+    mkdirSync(pdir, { recursive: true });
+    writeFileSync(join(pdir, 'sess-1.jsonl'), lines.join('\n'));
+    const env = { USERPROFILE: home, HOME: home };
+    const byRepo = runScript(script, [repo], { env });
+    record(T, '저장소만 주면 프로젝트 디렉터리에서 최근 세션을 찾는다', 'pass', byRepo.code === 0 && byRepo.out.includes('sess-1') && byRepo.out.includes('호출 2 '), byRepo.out + byRepo.err);
+    const bySession = runScript(script, [repo, '--session', 'nope'], { env });
+    record(T, '없는 세션 id → exit 2', 'block', bySession.code === 2, `exit=${bySession.code}`);
+    const noHome = runScript(script, [repo], { env: { USERPROFILE: join(dir, 'empty'), HOME: join(dir, 'empty') } });
+    record(T, '프로젝트 디렉터리가 없다 → exit 2 (빈 결과로 접지 않는다)', 'block', noHome.code === 2, `exit=${noHome.code}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// F8 — 피드백 모으기(`scripts/feedback.mjs`). 임시 프로젝트 둘 + 없는 경로 하나, 임시 차단 기록, 임시 등록부.
+// 회고 커밋의 `하네스:` 줄만 모은다(다른 커밋의 같은 줄은 아니다) · 없는 경로는 「없다」 · 깨진 등록부는 판정 불가.
+// ---------------------------------------------------------------------------
+function verifyFeedback() {
+  const F = 'feedback';
+  const script = join(REPO, 'scripts', 'feedback.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'harness-feedback-'));
+  try {
+    const mkRepo = (name, commits) => {
+      const r = join(dir, name); mkdirSync(r);
+      spawnSync('git', ['init', '-q', r], { encoding: 'utf8', windowsHide: true });
+      for (const [k, v] of [['user.email', 'f@h.local'], ['user.name', 'f'], ['commit.gpgsign', 'false']]) git(r, ['config', k, v]);
+      for (const msg of commits) git(r, ['commit', '-q', '--allow-empty', '--no-verify', '-m', msg]);
+      return r;
+    };
+    const p1 = mkRepo('p1', ['시작', '회고: 한 바퀴\n\n하네스: 편집 검사가 늦게 온다', '기능\n\n하네스: 회고 아닌 커밋의 줄']);
+    const p2 = mkRepo('p2', ['시작']);
+    const p3 = join(dir, '없는-경로');
+    const u = mkRepo('u', ['시작']);
+    const now = Date.now();
+    const blk = (cwd, ago, head) => JSON.stringify({ at: new Date(now - ago * 86400000).toISOString(), layer: 'git', gate: 'commit-checklist', kind: 'block', head, cwd });
+    const blocks = join(dir, 'blocks.jsonl');
+    writeFileSync(blocks, [
+      blk(p1, 1, 'STATUS.md 를 같이 고쳐라'), blk(p1, 2, 'STATUS.md 를 같이 고쳐라'),
+      blk(join(p1, 'src'), 3, '하위 폴더에서 막힘'),
+      blk(p1, 40, '40일 전 — 창 밖'),
+      blk(u, 1, '등록 안 된 곳'),
+    ].join('\n'));
+    const reg = join(dir, 'projects.json');
+    writeFileSync(reg, JSON.stringify([p1, p2, p3]));
+    const env = { HARNESS_PROJECTS: reg, HARNESS_BLOCK_LOG: blocks };
+
+    const r = runScript(script, [], { env });
+    record(F, '프로젝트별 차단을 센다 — 같은 이유 2번 · 하위 폴더도 그 프로젝트', 'pass',
+      r.code === 0 && /2번\s+\[commit-checklist\] STATUS\.md/.test(r.out) && r.out.includes('하위 폴더에서 막힘'), r.out + r.err);
+    record(F, '30일 창 밖의 차단은 세지 않는다', 'block', !r.out.includes('40일 전'), r.out);
+    record(F, '회고 커밋의 `하네스:` 줄을 날짜·해시와 함께 모은다', 'pass', r.out.includes('편집 검사가 늦게 온다'), r.out);
+    record(F, '회고가 아닌 커밋의 `하네스:` 줄은 모으지 않는다', 'block', !r.out.includes('회고 아닌 커밋의 줄'), r.out);
+    record(F, '없는 경로는 「없다」 고 말한다 — 조용히 빼지 않는다', 'block', r.out.includes('경로가 없다'), r.out);
+    record(F, '관찰이 없는 프로젝트는 「없다」 고 말한다', 'pass', /p2[\s\S]*차단\(30일\)\s+없다[\s\S]*하네스: 줄\s+없다/.test(r.out), r.out);
+    record(F, '등록 안 된 곳에서 막힌 것은 후보로 보여 준다', 'pass', /등록 안 된 곳[\s\S]*[\\/]u\b/.test(r.out), r.out);
+
+    const add = runScript(script, ['--add', u], { env });
+    const saved = JSON.parse(readFileSync(reg, 'utf8'));
+    record(F, '--add 는 목록에 덧붙인다(이미 있던 셋은 그대로)', 'pass', add.code === 0 && saved.length === 4 && saved.includes(resolve(u)), add.out + add.err);
+    const again = runScript(script, ['--add', u], { env });
+    record(F, '같은 경로를 또 더해도 중복되지 않는다', 'block', again.code === 0 && JSON.parse(readFileSync(reg, 'utf8')).length === 4, again.out + again.err);
+
+    writeFileSync(reg, '{깨짐');
+    const broken = runScript(script, [], { env });
+    record(F, '등록부가 깨졌으면 → 판정 불가 exit 2 (빈 목록으로 접지 않는다)', 'block', broken.code === 2, `exit=${broken.code}`);
+    runScript(script, ['--add', u], { env });                                                  // 깨진 채로 더하라고 해 본다
+    record(F, '깨진 등록부를 --add 가 덮지 않는다', 'block', readFileSync(reg, 'utf8') === '{깨짐', readFileSync(reg, 'utf8'));
+
+    // apply-template 이 이식한 곳을 목록에 등록한다 — 실제 이식 때 손으로 채우지 않게.
+    const target = join(dir, 'applied'); mkdirSync(target);
+    spawnSync('git', ['init', '-q', target], { encoding: 'utf8', windowsHide: true });
+    const reg2 = join(dir, 'projects2.json');
+    const dry = runScript(join(REPO, 'scripts', 'apply-template.mjs'), [target, '--dry-run'], { env: { HARNESS_PROJECTS: reg2 } });
+    record(F, 'apply-template --dry-run 은 목록에 등록하지 않는다', 'block', dry.code === 0 && !existsSync(reg2), dry.out + dry.err);
+    const real = runScript(join(REPO, 'scripts', 'apply-template.mjs'), [target], { env: { HARNESS_PROJECTS: reg2 } });
+    record(F, 'apply-template 은 이식한 경로를 목록에 등록한다', 'pass',
+      real.code === 0 && existsSync(reg2) && JSON.parse(readFileSync(reg2, 'utf8')).includes(resolve(target)), real.out + real.err);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 검사 8 — `--only` 자체. 기능의 완료 판정이 이 플래그로 돈다(D8).
 //
 // 오타 난 이름이 "0건 실행 · 전부 통과" 로 나가면, 완료 판정이 **아무것도
@@ -2575,6 +2712,8 @@ const SUITES = [
   ['next', () => verifyNext()],
   ['prereq-notice', () => verifyNotice()],
   ['prepush', () => verifyPrePush()],
+  ['tokens', () => verifyTokens()],
+  ['feedback', () => verifyFeedback()],
 ];
 const onlyIndex = process.argv.indexOf('--only');
 const ONLY = onlyIndex >= 0

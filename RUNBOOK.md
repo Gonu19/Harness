@@ -10,11 +10,12 @@ node scripts/gates-report.mjs <저장소>    # 그 판정이 걸려 있나
 node scripts/budget.mjs <저장소>          # 문서가 한도 안인가
 node scripts/done.mjs F<n>                # 기능 판정 + 기록
 node scripts/next.mjs                     # 지금 할 활동
-node scripts/prepush.mjs <저장소>         # 원격에 처음 올리기 전 (D34)
+node scripts/prepush.mjs <저장소>         # 원격에 처음 올리기 전
+node scripts/tokens.mjs [--since 날짜]  # 토큰 관측
+node scripts/feedback.mjs               # 이식처 차단·회고
 ```
 
-앞 둘은 하나만 보면 반쪽이다. 종료 코드와 표 읽는 법은 스크립트가 스스로
-찍으니 옮겨 적지 않는다. 놓치기 쉬운 것 둘만 —
+앞 둘은 하나만 보면 반쪽이다. 놓치기 쉬운 것 둘만 —
 
 - verify 의 **"전부 통과"는 "전부 돌았다"가 아니다.** 못 돌린 사례를 따로 찍는다
 - gates-report 의 **"등록됨"은 "발화한다"가 아니다.** 발화 확인은 verify 다

@@ -31,6 +31,7 @@ import { implemented } from '../core/editcheck.mjs';
 import { UNFILLED } from '../core/commit.mjs';
 import { parseFeatures } from '../core/done.mjs';
 import { summarize } from '../core/blocklog.mjs';
+import { listSessions, analyzeFile } from '../core/tokens.mjs';
 import { readOff, offPath } from '../core/off.mjs';
 import { loadGates } from '../core/gates.mjs';
 import { ALLOW_MARK } from '../core/secrets.mjs';
@@ -621,6 +622,22 @@ const iteration = readIteration(target);
     if (b.worst && b.worst.count >= 2) {
       console.log(`  같은 이유 되풀이 최대 ${b.worst.count}번 — [${b.worst.gate}] ${b.worst.head}`);
     }
+  }
+}
+
+// --- 최근 세션의 토큰 — 재기만 한다(F7 · D36) ---------------------------------
+//
+// 세션 기록의 형식은 공식 약속이 아니다. 못 읽으면 「못 읽었다」 — 0 이 아니다. 판정에 쓰지 않는다.
+{
+  const found = listSessions(target);                                              // 이 저장소의 세션 기록들
+  console.log('\n최근 세션 토큰 — 판단은 사람이 한다');
+  if (found.cannot) console.log(`  ✗ ${found.cannot}`);                            // 기록 자리를 못 찾았다
+  else if (found.files.length === 0) console.log('  세션 기록이 없다');
+  else {
+    const t = analyzeFile(found.files[0].path);                                    // 가장 최근 하나
+    console.log(t.verdict === 'cannot'
+      ? `  ✗ ${t.what} — ${t.detail}`
+      : `  호출 ${t.calls} · 시작 ${(t.start / 1000).toFixed(1)}k · 최대 ${(t.max / 1000).toFixed(1)}k · 압축 ${t.compactions}번  (node scripts/tokens.mjs)`);
   }
 }
 

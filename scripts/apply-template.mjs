@@ -38,6 +38,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join, dirname, resolve, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { register } from '../core/feedback.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..');
@@ -218,6 +219,13 @@ if (ignores.length > 0) {
 
 console.log(`\n${dryRun ? '놓을 것' : '놓음'} ${placed} · 이미 같음 ${same} · 거부 ${refused.length}` +
             (ignores.length > 0 ? ` · .gitignore 덧붙임 ${appended}줄` : ''));
+
+// 이식한 곳을 목록에 올린다(F8) — 하네스 쪽에서 그 프로젝트의 차단·회고를 모아 보려면 어디인지 알아야 한다.
+// 등록은 판정이 아니다: 못 해도 이식은 그대로이고, 사람이 `feedback --add` 로 채운다.
+if (!dryRun) {
+  const reg = register(target);                                                    // 목록에 덧붙임
+  if (!reg.ok) console.log(`\n이식된 프로젝트 목록에 못 올렸다 — ${reg.reason}\n  나중에: node scripts/feedback.mjs --add ${target}`);
+}
 
 console.log('\n일부러 놓지 않는 것 —');
 for (const [f, why] of OMITTED) console.log(`  · ${f}\n      ${why}`);

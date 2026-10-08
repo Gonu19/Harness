@@ -32,14 +32,14 @@ Python 검사 경로는 이 기계에 Python 이 생겨(10-08) `verify` 가 실�
 
 ## 이식 — 스크립트가 놓고 스킬이 채운다 (`D4`)
 
-`apply-template` · **두 계층 `install`** · `gates-report` · `/harness-init`. 절차는 `docs/이식-절차.md`.
+`apply-template`(이식한 곳을 목록에 올린다) · **두 계층 `install`** · `gates-report` · `/harness-init`. 절차는 `docs/이식-절차.md`.
 첫 실제 이식 — 2026-10-05, `C:\Inbox\project\Budget`.
 
 ## 다음
 
-`node scripts/next.mjs`. 다음 반복 후보(순서) — N+1 토큰 모니터링 + 프로젝트→하네스 피드백 모으기 ·
-N+2 README 템플릿 + 단순화 · N+3 프로젝트 GitHub 이슈 이력(공개 포트폴리오 — 질문→결정→회고 과정을
-보여 준다, Actions) + CI. 회고는 이제 완성도·토큰 효율을 잰다(회고 스킬 2.5).
+`node scripts/next.mjs`. 다음 반복 후보(순서) — N+2 README 템플릿 + 단순화 ·
+N+3 프로젝트 GitHub 이슈 이력(공개 포트폴리오 — 질문→결정→회고 과정을 보여 준다, Actions) + CI.
+F7·F8(`tokens`·`feedback`, `D36`)은 구현됐다 — 압축 표식은 실기록에서 못 봤다.
 
 ## 막힌 것 · 미확인
 
