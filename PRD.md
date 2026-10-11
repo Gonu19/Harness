@@ -36,6 +36,7 @@ AI 코딩 에이전트가 **기획 → 구현 → QA → 문서화를 반복해 
 | F8 | **피드백 모으기** — 이식된 프로젝트들의 차단 기록과 회고의 `하네스:` 줄을 하네스 쪽에서 모아 본다(`feedback`) | `node scripts/verify.mjs --only feedback` |
 | F9 | **세 세션 권고** — 활동 묶음(정하기·만들기·닫기)이 바뀌면 `/clear` 가 아니라 **묶음마다 새 세션**을 사람에게 권한다 | `node scripts/verify.mjs --only sessions` |
 | F10 | **README 입구 한 장** — 하네스 README 는 한도 안이고 링크가 살아 있으며, 이식 README 템플릿은 필수 절을 가진다 | `node scripts/verify.mjs --only readme` |
+| F11 | **하는 일을 README 에 전부** — 명령 · 훅 · 알림 · 사람의 기계에 쓰는 파일 · 스킬이 README 에 이름으로 있다(`D39`) | `node scripts/verify.mjs --only services` |
 
 ## 하지 않는 것
 
