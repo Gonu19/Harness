@@ -154,7 +154,70 @@ node scripts/done.mjs --green    # 마지막 복구점과 되돌리는 명령을
 
 ---
 
-## 5. 어디를 보나
+## 5. 하네스가 하는 일 — 전부
+
+사람이 모르는 동작은 없다(`D39`). 여기 없는 일은 하네스가 하지 않는다. 막는 것은 ★, 알리거나 기록만 하는 것은 ○.
+
+### 명령 (`scripts/`) — 사람이나 에이전트가 부를 때만 돈다
+
+| 명령 | 하는 일 |
+|---|---|
+| `next.mjs` | 지금 할 활동을 사실에서 계산해 보여 준다 ○ |
+| `verify.mjs` | 변조 회귀. 전체가 통과하면 각 기능의 판정 기록을 남긴다 |
+| `done.mjs` | 기능의 판정 명령을 돌리고 기록한다. 통과하면 복구점을 옮긴다 |
+| `gates-report.mjs` | 게이트가 걸려 있는지, 차단·토큰·반복 지표를 보여 준다 ○ |
+| `budget.mjs` | 항상 읽는 문서가 3KB 한도 안인지 잰다 |
+| `apply-template.mjs` | 템플릿 문서를 프로젝트에 놓고, **그 경로를 이식 목록에 올린다**(`--dry-run` 이면 안 올린다) |
+| `prepush.mjs` | 처음 올리기 전 기록 전체의 비밀값과 `.gitignore` 를 본다. 푸시는 하지 않는다 ○ |
+| `tokens.mjs` | 세션 기록에서 토큰을 센다. 대화 내용은 출력하지 않는다 ○ |
+| `feedback.mjs` | 이식된 프로젝트의 차단 기록과 회고의 `하네스:` 줄을 모아 후보로 보여 준다 ○ |
+| `routing-lint.mjs` | 결정 라우팅 표가 아직 고르는 일을 하는지(너무 커지지 않았는지) 본다 ○ |
+
+### Claude Code 훅 — `install.mjs --apply` 가 `~/.claude/settings.json` 에 등록한다
+
+| 훅 | 언제 | 하는 일 |
+|---|---|---|
+| `edit-check.mjs` | 파일 편집 직후 | 컴파일·타입 검사. 실패하면 알려 고치게 한다 ★ |
+| `guard-migrations.mjs` | 편집·셸 명령 전 | 이미 적용된 마이그레이션 수정을 막는다 ★ |
+| `commit-checklist.mjs` | 커밋 명령 전 | 상태 문서 동반·비밀값 등 커밋 전 확인 ★ |
+| `guard-script-writes.mjs` | 셸 명령 전 | 스크립트로 파일 내용을 쓰는 것을 막는다 ★ |
+| `prereq-notice.mjs` | 구현 파일 첫 편집 | PRD·구조 빈 칸을 알린다 ○ |
+| `session-log.mjs` | 세션 시작 | 시작 사실을 `harness-sessions.log` 에 남긴다 ○ |
+| `session-baseline.mjs` | 세션 시작 | 시작 시점 코드를 `.git/harness` 에 남기고 `next` 요약을 에이전트에게 준다 ○ |
+| `stop-check.mjs` | 턴 끝 | 판정 기록 없이 끝나면 한 번 막는다 ★. 활동 묶음이 바뀌면 사람에게 새 세션을 권한다 ○ |
+
+설치는 `HARNESS_HOME` 환경값도 같은 설정에 건다. 훅을 못 돌리면(판정 불가) 통과가 아니라 막는다 — 그래서 끄는 스위치(`harness-off`)가 있다.
+
+### git 훅 — `adapters/git/install.mjs` 가 `.git/hooks` 에 놓는다
+
+`pre-commit` 은 적용된 마이그레이션과 비밀값을, `commit-msg` 는 메시지에 답이 있는지 포함한 커밋 전 확인을 한다 ★. `--no-verify` 로 뚫린다.
+
+### 스킬
+
+`harness-init` 은 이식된 빈 문서를 사람에게 물어 채운다. `harness-retro` 는 반복을 닫는다.
+
+### 하네스가 쓰는 파일
+
+| 어디 | 무엇 | 누가 쓰나 |
+|---|---|---|
+| `~/.claude/settings.json` | 훅 등록 · `HARNESS_HOME` | 설치(`--apply`, 사람이 승인) |
+| `~/.claude/harness-blocks.jsonl` | 막힌 기록. 세지 않고 남긴다 | 게이트 |
+| `~/.claude/harness-sessions.log` | 세션 시작 기록 | `session-log.mjs` |
+| `~/.claude/harness-projects.json` | 이식된 프로젝트 경로 목록 | `apply-template.mjs`, `feedback.mjs --add` |
+| `~/.claude/harness-off` | 있으면 도구 계층이 꺼진다 | **사람만** 만든다 |
+| `.git/harness/` | 판정 기록 `done.jsonl` · 세션 시작 코드 · 묶음 전환 기록 | `done.mjs` · 훅 |
+| `refs/worktree/harness/green` | 마지막으로 통과한 코드(복구점) | `done.mjs` |
+| `.claude/harness-gates.json` · `harness-budgets.json` | 프로젝트의 경로 선언·문서 한도 | **사람이** 적는다 |
+
+임시 폴더에 잠금·복사본(`harness-lock-*` · `harness-tree-*`)을 잠깐 만들고 지운다.
+
+### 하지 않는 것
+
+`git push` · 모델 바꾸기(`/model`) · 새 세션 열기는 사람만 한다. `PRD.md`·`decisions/OPEN.md` 에 에이전트가 새 질문을 올리거나 다음 목표를 정하지 않는다.
+
+---
+
+## 6. 어디를 보나
 
 | 알고 싶은 것 | 파일 |
 |---|---|

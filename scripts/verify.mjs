@@ -24,7 +24,7 @@
  * 사용법: node scripts/verify.mjs [--verbose]
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, copyFileSync, chmodSync, symlinkSync, appendFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, copyFileSync, chmodSync, symlinkSync, appendFileSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -1964,7 +1964,7 @@ async function verifySessions() {
 async function verifyReadme() {
   const R = 'readme';
   const { brokenLinks } = await import(pathToFileURL(join(REPO, 'core', 'doclinks.mjs')).href);
-  const README_LIMIT = 10240;                                                     // 하네스 README 한도(바이트)
+  const README_LIMIT = 15360;                                                     // 하네스 README 한도(바이트) — D41(D38 의 10240 을 올렸다)
   const TEMPLATE_LIMIT = 2560;                                                    // 이식 README 템플릿 한도
 
   // 1. 링크 검사기 자체 — 가짜 문서.
@@ -1993,8 +1993,8 @@ async function verifyReadme() {
   const rl = brokenLinks(REPO, 'README.md');
   record(R, '하네스 README 에 죽은 링크가 없다', 'block', rl.verdict === 'pass' && rl.broken.length === 0, JSON.stringify(rl));
   const heads = readme.split('\n').filter((l) => l.startsWith('## '));
-  const missing = ['사이클', '붙이는 법', '명령', '틀어졌을 때', '어디를 보나'].filter((h) => !heads.some((x) => x.includes(h)));
-  record(R, '입구에 사이클 · 붙이는 법 · 명령 · 틀어졌을 때 · 어디를 보나가 있다', 'pass', missing.length === 0, `없는 절: ${missing.join(', ')}`);
+  const missing = ['사이클', '붙이는 법', '명령', '하는 일', '틀어졌을 때', '어디를 보나'].filter((h) => !heads.some((x) => x.includes(h)));
+  record(R, '입구에 사이클 · 붙이는 법 · 명령 · 하는 일 · 틀어졌을 때 · 어디를 보나가 있다', 'pass', missing.length === 0, `없는 절: ${missing.join(', ')}`);
   record(R, '설계 설명은 docs/설계-개요.md 로 내렸고 README 가 거기로 이어진다', 'pass',
     existsSync(join(REPO, 'docs', '설계-개요.md')) && /\]\(docs\/설계-개요\.md/.test(readme), '');
   const dl = brokenLinks(REPO, 'docs/설계-개요.md');
@@ -2007,6 +2007,58 @@ async function verifyReadme() {
   const tplMissing = ['## 문서 지도', '## 커밋이 막힐 수 있다', '## 지금 할 일'].filter((h) => !tplText.includes(h));
   record(R, '템플릿에 문서 지도 · 커밋이 막힐 수 있다 · 지금 할 일 절이 있다', 'pass', tplMissing.length === 0, `없는 절: ${tplMissing.join(', ')}`);
   record(R, '템플릿의 「지금 할 일」 이 next 를 부르는 법을 말한다', 'pass', /next\.mjs/.test(tplText), '');
+}
+
+// ---------------------------------------------------------------------------
+// F11 — 하네스가 하는 일은 README 에 전부 있다(D39). 「하는 일」 의 이름을 **코드에서 뽑아**(손 목록을 따로 두지
+// 않는다) README 에 그 이름이 있는지 센다. 새 명령·훅·스킬·기록 파일을 더하고 README 를 안 고치면 여기서 드러난다.
+// **커밋을 막는 게이트가 아니다**(D40) — 이 회귀 안에서만 돈다. 뽑기 자체가 맞는지는 가짜 저장소로 짝을 맞춘다.
+// ---------------------------------------------------------------------------
+async function verifyServices() {
+  const V = 'services';
+  const { listServices, missingFrom } = await import(pathToFileURL(join(REPO, 'core', 'services.mjs')).href);
+
+  // 1. 뽑기 — 가짜 저장소에서 새 것이 생기면 목록에 잡힌다.
+  const dir = mkdtempSync(join(tmpdir(), 'harness-services-'));
+  try {
+    const w = (rel, body) => { const p = join(dir, rel); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, body); };
+    w('scripts/alpha.mjs', '// a\n');
+    w('adapters/claude-code/install.mjs', "const HOOKS = [ { file: 'hook-one.mjs', event: 'Stop' } ];\n");
+    w('adapters/git/pre-commit.mjs', '//\n'); w('adapters/git/emit.mjs', '//\n');
+    w('skills/skill-one/SKILL.md', '#\n');
+    w('core/x.mjs', "const p = 'harness-newlog.jsonl';\n");
+    const before = listServices(dir).map((s) => s.needle).sort().join(',');
+    record(V, '코드에서 명령 · Claude Code 훅 · git 훅 · 스킬 · 기록 파일 이름을 뽑는다 (라이브러리 emit 은 뺀다)', 'pass',
+      before === 'alpha.mjs,harness-newlog.jsonl,hook-one.mjs,pre-commit,skill-one', before);
+    w('scripts/beta.mjs', '// b\n');
+    record(V, '새 명령을 더하면 목록에 저절로 잡힌다', 'block', listServices(dir).some((s) => s.needle === 'beta.mjs'), '');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  // 2. 하네스 자신 — 뽑은 것이 0 이면 검사가 아무것도 안 센 것이다.
+  const real = listServices(REPO);
+  const kinds = new Set(real.map((s) => s.kind));
+  record(V, '하네스에서 다섯 종류가 모두 뽑힌다 (0개로 통과하지 않는다)', 'pass',
+    ['명령', 'Claude Code 훅', 'git 훅', '스킬', '기록·설정 파일'].every((k) => kinds.has(k)), [...kinds].join(','));
+  const names = new Set(real.map((s) => s.needle));
+  record(V, '손으로 찾았던 이름이 뽑힌다 — harness-sessions.log · harness-projects.json · refs/worktree/harness/green · .git/harness', 'pass',
+    ['harness-sessions.log', 'harness-projects.json', 'refs/worktree/harness/green', '.git/harness', 'tokens.mjs', 'stop-check.mjs'].every((n) => names.has(n)), '');
+
+  // 3. README — 빠진 이름. 짝: 일부러 뺀 글은 잡힌다.
+  const readme = readFileSync(join(REPO, 'README.md'), 'utf8');
+  const lacking = missingFrom(real, readme);
+  record(V, 'README 에 하는 일이 전부 이름으로 있다', 'pass', lacking.length === 0, lacking.map((s) => `${s.kind}: ${s.needle}`).join('\n'));
+  const cut = missingFrom(real, readme.replaceAll('feedback.mjs', ''));
+  record(V, 'README 에서 이름 하나를 빼면 그 이름을 짚어 잡는다', 'block', cut.length >= 1 && cut.every((s) => s.needle === 'feedback.mjs'), JSON.stringify(cut));
+
+  // 4. 발목 — 이 검사는 훅·게이트가 쓰지 않는다(D40). 커밋·편집을 막는 길에 들어가지 않는다.
+  const users = ['adapters', 'scripts'].flatMap((d) => {
+    const root = join(REPO, d);
+    const walk = (p) => statSync(p).isDirectory() ? readdirSync(p).flatMap((n) => walk(join(p, n))) : [p];
+    return walk(root).filter((p) => p.endsWith('.mjs') && p !== join(REPO, 'scripts', 'verify.mjs') && readFileSync(p, 'utf8').includes('services.mjs'));
+  });
+  record(V, '하는 일 검사는 훅·스크립트에서 불리지 않는다 — 커밋을 막지 않는다', 'pass', users.length === 0, users.join('\n'));
 }
 
 // ---------------------------------------------------------------------------
@@ -2811,6 +2863,7 @@ const SUITES = [
   ['feedback', () => verifyFeedback()],
   ['sessions', () => verifySessions()],
   ['readme', () => verifyReadme()],
+  ['services', () => verifyServices()],
 ];
 const onlyIndex = process.argv.indexOf('--only');
 const ONLY = onlyIndex >= 0
