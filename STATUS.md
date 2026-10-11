@@ -27,7 +27,7 @@
 | 비밀값(`D18`) | `commit-checklist` 안에서 · 첫 푸시 전 기록 전체(`prepush`, `D34`) | `pre-commit` |
 
 실제 발화 확인 — 위 전부(묶음 알림 제외). TS `tsc` 는 Budget(10-06)에서, 비동기로 늦게 온다.
-Python 검사 경로는 이 기계에 Python 이 생겨(10-08) `verify` 가 실제로 돌린다 — Java·Gradle·실제 tsc 만 남았다.
+Python 검사 경로는 `python` 이 PATH 에서 실제 설치본일 때만 돈다 — 10-12 엔 Store 별칭이 가려 건너뛰었다.
 경로는 `harness-gates.json` 선언, 기본 `src/`(`D17`).
 
 ## 이식 — 스크립트가 놓고 스킬이 채운다 (`D4`)

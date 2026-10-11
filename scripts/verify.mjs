@@ -2062,6 +2062,67 @@ async function verifyServices() {
 }
 
 // ---------------------------------------------------------------------------
+// F12 — 수용 기준 자리(D42). 이식된 PRD 행은 판정 명령 한 줄만 받는다. 기준이 한 줄을 넘으면 기능 칸에서
+// `docs/specs/F<n>-….md` 를 가리킨다 — 판정은 여전히 그 행의 명령이다(상세는 사람이 읽는 것). 폴더는 **첫 상세를
+// 쓸 때** 만든다 — 이식이 빈 폴더를 놓으면 읽는 비용만 낸다. 끊긴 상세 링크는 `gates-report` 가 **알리기만** 한다(D40).
+// ---------------------------------------------------------------------------
+async function verifySpecs() {
+  const P = 'specs';
+  const { parseFeatures } = await import(pathToFileURL(join(REPO, 'core', 'done.mjs')).href);
+  const { deadSpecLinks } = await import(pathToFileURL(join(REPO, 'core', 'specs.mjs')).href);
+
+  // 1. 상세 링크가 기능 칸에 있어도 판정 명령은 마지막 칸에서 그대로 읽힌다.
+  const prdWith = (cell) => `# PRD\n\n## 핵심 기능\n\n| # | 기능 | 완료 판정 |\n|---|---|---|\n| F1 | ${cell} | \`npm test -- login\` |\n`;
+  const f = parseFeatures(prdWith('로그인 — [상세](docs/specs/F1-로그인.md)'));
+  record(P, '기능 칸에 상세 링크가 있어도 판정 명령을 그대로 읽는다', 'pass', f.length === 1 && f[0].command === 'npm test -- login', JSON.stringify(f));
+
+  // 2. 끊긴 상세 링크 — 핵심 기능 절의 docs/specs/ 링크만 본다.
+  const root = mkdtempSync(join(tmpdir(), 'harness-specs-'));
+  try {
+    writeFileSync(join(root, 'PRD.md'), prdWith('로그인 — [상세](docs/specs/F1-로그인.md)') + '\n## 제약\n\n[밖](docs/다른.md)\n');
+    const dead = deadSpecLinks(root);
+    record(P, '없는 상세를 가리키면 → 그 링크를 짚는다', 'block', dead.verdict === 'pass' && dead.dead.length === 1 && dead.dead[0] === 'docs/specs/F1-로그인.md', JSON.stringify(dead));
+    mkdirSync(join(root, 'docs', 'specs'), { recursive: true });
+    writeFileSync(join(root, 'docs', 'specs', 'F1-로그인.md'), '# F1\n');
+    const alive = deadSpecLinks(root);
+    record(P, '상세가 있으면 → 끊긴 것 없음 (specs 밖 링크는 이 검사 소관이 아니다)', 'pass', alive.verdict === 'pass' && alive.dead.length === 0, JSON.stringify(alive));
+    const none = deadSpecLinks(join(root, '없는-저장소'));
+    record(P, 'PRD 를 못 읽으면 → 판정 불가 (끊긴 것 없음으로 접지 않는다)', 'block', none.verdict === 'cannot', JSON.stringify(none));
+
+    // 3. gates-report 는 알리기만 한다 — 끊겨도 종료 코드가 같다(D40).
+    spawnSync('git', ['init', '-q', root], { encoding: 'utf8', windowsHide: true });
+    const script = join(REPO, 'scripts', 'gates-report.mjs');
+    const home = fakeHome(true);
+    const ok = runScript(script, [root], { env: home.env });
+    rmSync(join(root, 'docs', 'specs', 'F1-로그인.md'));
+    const cut = runScript(script, [root], { env: home.env });
+    record(P, 'gates-report 가 끊긴 상세 링크를 알린다', 'block', cut.out.includes('F1-로그인.md') && cut.out.includes('상세'), cut.out.slice(-600));
+    record(P, '끊겨도 gates-report 의 종료 코드는 그대로다 — 막지 않는다', 'pass', ok.code === cut.code, `있을 때 ${ok.code} · 끊겼을 때 ${cut.code}`);
+    rmSync(home.home, { recursive: true, force: true });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+
+  // 4. 이식 — 빈 폴더를 놓지 않고, 템플릿이 자리와 만드는 때를 말한다.
+  const target = mkdtempSync(join(tmpdir(), 'harness-specs-apply-'));
+  try {
+    runScript(join(REPO, 'scripts', 'apply-template.mjs'), [target]);
+    record(P, '이식은 docs/specs/ 를 미리 만들지 않는다', 'block', !existsSync(join(target, 'docs', 'specs')), '');
+    const fresh = deadSpecLinks(target);                                                       // 템플릿 주석 안의 예시 링크
+    record(P, '이식 직후 PRD 의 예시 링크(주석 안)는 끊긴 것으로 세지 않는다 — 거짓 알림', 'pass',
+      fresh.verdict === 'pass' && fresh.dead.length === 0, JSON.stringify(fresh));
+  } finally {
+    rmSync(target, { recursive: true, force: true });
+  }
+  const tpl = readFileSync(join(REPO, 'template', 'PRD.md.tpl'), 'utf8');
+  record(P, 'PRD 템플릿이 상세 자리(docs/specs/)와 판정은 행의 명령이라는 것을 말한다', 'pass',
+    tpl.includes('docs/specs/') && /상세/.test(tpl), '');
+  const rule = readFileSync(join(REPO, 'template', '.claude', 'rules', 'decisions.md.tpl'), 'utf8');
+  record(P, '이식 규칙이 docs/specs/ 를 첫 상세를 쓸 때 만든다고 말한다', 'pass', rule.includes('docs/specs/') && rule.includes('첫 상세'), '');
+  record(P, 'README 「하는 일」 에 끊긴 상세 링크 알림이 있다(D39)', 'pass', readFileSync(join(REPO, 'README.md'), 'utf8').includes('docs/specs/'), '');
+}
+
+// ---------------------------------------------------------------------------
 // 검사 8 — `--only` 자체. 기능의 완료 판정이 이 플래그로 돈다(D8).
 //
 // 오타 난 이름이 "0건 실행 · 전부 통과" 로 나가면, 완료 판정이 **아무것도
@@ -2864,6 +2925,7 @@ const SUITES = [
   ['sessions', () => verifySessions()],
   ['readme', () => verifyReadme()],
   ['services', () => verifyServices()],
+  ['specs', () => verifySpecs()],
 ];
 const onlyIndex = process.argv.indexOf('--only');
 const ONLY = onlyIndex >= 0

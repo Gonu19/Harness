@@ -32,6 +32,7 @@ import { UNFILLED } from '../core/commit.mjs';
 import { parseFeatures } from '../core/done.mjs';
 import { summarize } from '../core/blocklog.mjs';
 import { listSessions, analyzeFile } from '../core/tokens.mjs';
+import { deadSpecLinks } from '../core/specs.mjs';
 import { readOff, offPath } from '../core/off.mjs';
 import { loadGates } from '../core/gates.mjs';
 import { ALLOW_MARK } from '../core/secrets.mjs';
@@ -622,6 +623,18 @@ const iteration = readIteration(target);
     if (b.worst && b.worst.count >= 2) {
       console.log(`  같은 이유 되풀이 최대 ${b.worst.count}번 — [${b.worst.gate}] ${b.worst.head}`);
     }
+  }
+}
+
+// --- 수용 기준 상세 링크 — 알리기만 한다(F12 · D42) --------------------------
+//
+// PRD 행이 가리키는 `docs/specs/` 상세가 없으면 말한다. 끊겨도 종료 코드는 그대로다(D40).
+// PRD 가 없거나 못 읽은 것은 위 기획 지표가 이미 말한다 — 여기서 겹쳐 말하지 않는다.
+{
+  const s = deadSpecLinks(target);                                                 // 끊긴 상세 링크
+  if (s.verdict === 'pass' && s.dead.length > 0) {
+    console.log(`\n상세(수용 기준) — PRD 가 가리키는 상세가 없다 (알림만 — 막지 않는다)`);
+    for (const d of s.dead) console.log(`  · ${d}`);                               // 어느 링크인가
   }
 }
 
