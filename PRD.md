@@ -38,6 +38,7 @@ AI 코딩 에이전트가 **기획 → 구현 → QA → 문서화를 반복해 
 | F10 | **README 입구 한 장** — 하네스 README 는 한도 안이고 링크가 살아 있으며, 이식 README 템플릿은 필수 절을 가진다 | `node scripts/verify.mjs --only readme` |
 | F11 | **하는 일을 README 에 전부** — 명령 · 훅 · 알림 · 사람의 기계에 쓰는 파일 · 스킬이 README 에 이름으로 있다(`D39`) | `node scripts/verify.mjs --only services` |
 | F12 | **수용 기준 자리** — 이식된 PRD 행이 `docs/specs/F<n>-….md` 상세를 가리킬 수 있고(첫 상세를 쓸 때 만든다), 끊긴 상세 링크는 `gates-report` 가 알린다(막지 않는다) | `node scripts/verify.mjs --only specs` |
+| F13 | **보안 규칙 온보딩** — 온보딩에서 사람이 보안 정책·기법을 쓴다고 하면 `apply-template --with security` 가 조건부 규칙(`.claude/rules/security.md`)을 놓는다. 이미 이식된 곳에는 `--only-with` 로 그것만 놓는다 | `node scripts/verify.mjs --only security-rule` |
 
 ## 하지 않는 것
 

@@ -27,7 +27,7 @@ description: 빈 폴더(또는 old/ 에 이전 기획물만 있는 폴더)에서
 
 ```bash
 git init <프로젝트>                                       # 이미 저장소면 건너뛴다
-node <하네스>/scripts/apply-template.mjs <프로젝트> [--with old,reference]
+node <하네스>/scripts/apply-template.mjs <프로젝트> [--with old,reference,security]
 node <하네스>/adapters/git/install.mjs   <프로젝트>       # pre-commit · commit-msg
 ```
 
@@ -53,6 +53,13 @@ node <하네스>/adapters/claude-code/install.mjs --apply  # 사람이 승인한
 `--with` 는 **해당할 때만**. `old/` 는 이전 기획물이 있을 때, `Reference/` 는
 사용자가 외부 재료를 올릴 자리가 필요할 때. 빈 인덱스 표를 만들어 두면
 **"아직 안 봤다" 와 "볼 게 없다" 가 구별되지 않는다.**
+
+`security` 는 3번에서 사람이 **보안 정책·기법을 쓴다고 답했을 때만** 놓는다(`D43`). 이미 놓은 뒤에 답이
+나왔으면 그것만 놓는다 — 채운 문서와 부딪히지 않게:
+
+```bash
+node <하네스>/scripts/apply-template.mjs <프로젝트> --with security --only-with
+```
 
 거부(exit 1)가 나오면 **멈추고 사람에게 알린다.** 합치는 것은 사람 몫이다.
 
@@ -97,6 +104,7 @@ node <하네스>/adapters/claude-code/install.mjs --apply  # 사람이 승인한
 | 하지 않는 것 | 범위를 에이전트가 정하면 범위가 에이전트의 것이 된다 |
 | 품질 목표의 **수치** | 숫자가 구조와 커밋 열쇠말 `규모:` 의 기준이다 |
 | 다루는 데이터와 민감도 | 비밀값·`.gitignore`·첫 푸시 점검의 기준이다 |
+| **보안 정책·기법을 쓰나** (인증·권한·암호화·개인정보 처리 등) — 쓴다면 무엇을 | 「예」면 보안 조건부 규칙(`--with security`)을 놓고 그 답을 「이 프로젝트의 정책」 에 적는다. 정책을 에이전트가 고르면 사람이 모르는 보안 결정이 된다 |
 | 저장소 공개 범위(나만·동료·공개) | 원격에 올릴 때 비공개/공개를 이 값으로 정한다 |
 | 받은 제약 | 고른 것(결정)과 받은 것(제약)을 사람만 가른다 |
 
@@ -120,6 +128,7 @@ node <하네스>/adapters/claude-code/install.mjs --apply  # 사람이 승인한
 | `RUNBOOK.md` | 빌드·테스트·앱 실행 명령 | **돌려 보지 않은 명령** |
 | `STATUS.md` | 「이번 반복」(시작일·목표) · 「진행 중」 · 「막힌 것」 | **「도는 것」** |
 | `decisions/OPEN.md` | 이 세션에서 **열린** 질문 | 아직 질문이 아닌 막연함 |
+| `.claude/rules/security.md` (놓았을 때만) | 「이 프로젝트의 정책」 — 사람이 말한 것만 · `paths:` 를 실제 경로로 · `AGENTS.md` 「조건부 규칙」 표에 한 줄 | 사람이 말하지 않은 정책 · `paths:` 의 자리표시자(조용히 안 실린다) |
 | `decisions/D<n>` | 이 세션에서 **닫힌** 것 | 아직 안 정한 것 |
 
 기획 단계라면 `STATUS.md` 의 「도는 것」에 **포인터 한 줄**을 둔다:

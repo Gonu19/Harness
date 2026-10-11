@@ -33,6 +33,7 @@ import { parseFeatures } from '../core/done.mjs';
 import { summarize } from '../core/blocklog.mjs';
 import { listSessions, analyzeFile } from '../core/tokens.mjs';
 import { deadSpecLinks } from '../core/specs.mjs';
+import { unlistedRules } from '../core/rules-listed.mjs';
 import { readOff, offPath } from '../core/off.mjs';
 import { loadGates } from '../core/gates.mjs';
 import { ALLOW_MARK } from '../core/secrets.mjs';
@@ -635,6 +636,17 @@ const iteration = readIteration(target);
   if (s.verdict === 'pass' && s.dead.length > 0) {
     console.log(`\n상세(수용 기준) — PRD 가 가리키는 상세가 없다 (알림만 — 막지 않는다)`);
     for (const d of s.dead) console.log(`  · ${d}`);                               // 어느 링크인가
+  }
+}
+
+// --- AGENTS.md 에 없는 조건부 규칙 — 알리기만 한다(F13 · D43) ----------------
+//
+// `paths:` 는 Claude Code 만 안다. 표에 없으면 다른 에이전트에게는 그 규칙이 없다.
+{
+  const missing = unlistedRules(target);                                           // 표에 없는 규칙 파일
+  if (missing.length > 0) {
+    console.log('\n조건부 규칙 — AGENTS.md 표에 없다 (다른 에이전트는 못 읽는다 · 알림만)');
+    for (const m of missing) console.log(`  · ${m}`);                              // 어느 파일인가
   }
 }
 

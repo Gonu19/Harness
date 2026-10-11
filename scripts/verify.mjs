@@ -2123,6 +2123,65 @@ async function verifySpecs() {
 }
 
 // ---------------------------------------------------------------------------
+// F13 — 보안 규칙 온보딩(D43). 사람이 보안 정책·기법을 쓴다고 할 때만 조건부 규칙을 놓는다 — 기본은 놓지 않는다.
+// 규칙의 `paths:` 에 자리표시자가 남으면 아무 파일과도 맞지 않아 **조용히 안 실린다** — 그래서 기본 경로를 실제 글롭으로 둔다.
+// 이미 이식된 곳은 채운 문서가 템플릿과 달라 전체 재적용이 거부로 끝난다 — `--only-with` 로 그것만 놓는다.
+// 규칙 파일이 AGENTS.md 표에 없으면 다른 에이전트는 못 읽는다 — gates-report 가 알린다(막지 않는다, D40).
+// ---------------------------------------------------------------------------
+function verifySecurityRule() {
+  const S = 'security-rule';
+  const apply = join(REPO, 'scripts', 'apply-template.mjs');
+  const dirs = [];
+  const fresh = () => { const d = mkdtempSync(join(tmpdir(), 'harness-sec-')); dirs.push(d); return d; };
+  const rule = (d) => join(d, '.claude', 'rules', 'security.md');
+  try {
+    // 1. 기본 이식은 놓지 않는다 · --with security 면 놓는다.
+    const a = fresh(); runScript(apply, [a]);
+    record(S, '기본 이식은 보안 규칙을 놓지 않는다 — 묻고 나서다', 'block', !existsSync(rule(a)), '');
+    const b = fresh(); const rb = runScript(apply, [b, '--with', 'security']);
+    const body = existsSync(rule(b)) ? readFileSync(rule(b), 'utf8') : '';
+    record(S, '--with security 면 .claude/rules/security.md 를 놓는다 (paths: 조건부)', 'pass',
+      rb.code === 0 && /^---\npaths:\n(\s+- ".+"\n)+---/m.test(body), rb.out.slice(-300));
+    const globs = [...body.matchAll(/^\s+- "(.+)"$/gm)].map((m) => m[1]);
+    record(S, 'paths: 에 자리표시자가 없다 — 있으면 아무 파일과도 안 맞아 조용히 안 실린다', 'block',
+      globs.length > 0 && globs.every((g) => !g.includes('<')), globs.join(' · '));
+
+    // 2. 이미 이식된 곳 — 전체 재적용은 거부, --only-with 는 그것만.
+    const c = fresh(); runScript(apply, [c]);
+    writeFileSync(join(c, 'PRD.md'), '# 사람이 채운 PRD\n');                                    // 채운 문서는 템플릿과 다르다
+    const whole = runScript(apply, [c, '--with', 'security']);
+    record(S, '이식된 곳에 전체 재적용하면 채운 문서 때문에 거부(exit 1) — 그래서 --only-with 가 필요하다', 'block', whole.code === 1, `exit=${whole.code}`);
+    rmSync(rule(c), { force: true });
+    const only = runScript(apply, [c, '--with', 'security', '--only-with']);
+    record(S, '--only-with 는 보안 규칙만 놓고 exit 0 · 채운 문서는 그대로', 'pass',
+      only.code === 0 && existsSync(rule(c)) && readFileSync(join(c, 'PRD.md'), 'utf8') === '# 사람이 채운 PRD\n', only.out.slice(-400) + only.err);
+    const bare = runScript(apply, [c, '--only-with']);
+    record(S, '--with 없이 --only-with 만 주면 → exit 2 (아무것도 안 놓고 성공하지 않는다)', 'block', bare.code === 2, `exit=${bare.code}`);
+
+    // 3. AGENTS.md 표에 없는 규칙 — gates-report 가 알린다, 종료 코드는 그대로.
+    spawnSync('git', ['init', '-q', b], { encoding: 'utf8', windowsHide: true });
+    const home = fakeHome(true);
+    const gr = join(REPO, 'scripts', 'gates-report.mjs');
+    const unlisted = runScript(gr, [b], { env: home.env });
+    record(S, 'AGENTS.md 에 없는 조건부 규칙을 알린다 (다른 에이전트는 paths: 를 모른다)', 'block',
+      unlisted.out.includes('security.md') && unlisted.out.includes('AGENTS.md'), unlisted.out.slice(-500));
+    appendFileSync(join(b, 'AGENTS.md'), '\n| `.claude/rules/security.md` | 인증·비밀·개인정보 코드를 건드릴 때 |\n');
+    const listed = runScript(gr, [b], { env: home.env });
+    record(S, '표에 올리면 알리지 않는다 · 종료 코드는 알림과 무관하다', 'pass',
+      !/조건부 규칙 .*AGENTS\.md 표에 없다/.test(listed.out) && listed.code === unlisted.code, `${unlisted.code}/${listed.code}\n${listed.out.slice(-300)}`);
+    rmSync(home.home, { recursive: true, force: true });
+  } finally {
+    for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  }
+
+  // 4. 온보딩 스킬과 README — 사람이 아는 일(D39).
+  const skill = readFileSync(join(REPO, 'skills', 'harness-init', 'SKILL.md'), 'utf8');
+  record(S, '온보딩 스킬이 보안 정책·기법을 묻고 --with security 를 말한다', 'pass', skill.includes('보안') && skill.includes('--with security'), '');
+  const readme = readFileSync(join(REPO, 'README.md'), 'utf8');
+  record(S, 'README 「하는 일」 에 --with security · --only-with 가 있다', 'pass', readme.includes('--with security') && readme.includes('--only-with'), '');
+}
+
+// ---------------------------------------------------------------------------
 // 검사 8 — `--only` 자체. 기능의 완료 판정이 이 플래그로 돈다(D8).
 //
 // 오타 난 이름이 "0건 실행 · 전부 통과" 로 나가면, 완료 판정이 **아무것도
@@ -2926,6 +2985,7 @@ const SUITES = [
   ['readme', () => verifyReadme()],
   ['services', () => verifyServices()],
   ['specs', () => verifySpecs()],
+  ['security-rule', () => verifySecurityRule()],
 ];
 const onlyIndex = process.argv.indexOf('--only');
 const ONLY = onlyIndex >= 0

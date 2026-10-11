@@ -2,7 +2,9 @@
 /**
  * 템플릿을 대상 프로젝트에 놓는다.
  *
- *   node scripts/apply-template.mjs <프로젝트 경로> [--with old,reference] [--dry-run]
+ *   node scripts/apply-template.mjs <프로젝트 경로> [--with old,reference,security] [--only-with] [--dry-run]
+ *
+ *   --only-with  이미 이식된 곳에 --with 항목만 놓는다(채운 문서와 부딪히지 않게)
  *
  *   exit 0  전부 놓였거나 이미 같다
  *   exit 1  기존 파일과 달라서 놓지 못한 것이 있다
@@ -91,6 +93,8 @@ const OPTIONAL = {
   old: { from: 'old/README.md.tpl', to: 'old/README.md', what: '과거 기획 — 옮기고 지운다', ignore: null },
   reference: { from: 'Reference/README.md.tpl', to: 'Reference/README.md', what: '외부 재료 — 재료지 근거가 아니다',
                ignore: 'Reference/*\n!Reference/README.md' },
+  // 사람이 보안 정책·기법을 쓴다고 할 때만(D43). 묻지 않고 놓으면 사람이 모르는 규칙이 실린다(D39).
+  security: { from: '.claude/rules/security.md.tpl', to: '.claude/rules/security.md', what: '조건부 규칙 — 보안(인증·비밀·개인정보)', ignore: null },
 };
 
 const args = process.argv.slice(2);
@@ -116,13 +120,22 @@ if (unknown.length > 0) {
   console.error(`--with 에 모르는 값: ${unknown.join(', ')}\n쓸 수 있는 것: ${Object.keys(OPTIONAL).join(', ')}`);
   process.exit(2);
 }
-for (const w of withList) FILES.push(OPTIONAL[w]);
+
+// `--only-with` — 이미 이식된 곳에 **선택 항목만** 놓는다(D43). 채운 문서는 템플릿과 달라 전체 재적용이 거부로
+// 끝나기 때문이다. 기본 문서·.gitattributes·비밀 파일 무시 줄은 건드리지 않는다(이식 때 이미 했다).
+const onlyWith = args.includes('--only-with');                                      // 선택 항목만
+if (onlyWith && withList.length === 0) {
+  console.error('--only-with 는 --with <항목> 과 같이 쓴다 — 놓을 것이 없으면 아무것도 안 하고 성공하지 않는다');
+  process.exit(2);
+}
+if (onlyWith) FILES.splice(0, FILES.length);                                        // 기본 목록을 비운다
+for (const w of withList) FILES.push(OPTIONAL[w]);                                  // 선택 항목을 더한다
 
 const positional = args.filter((a, i) => !a.startsWith('--') && i !== valueIndex);
 const target = resolve(positional[0] ?? '');
 
 if (!positional[0]) {
-  console.error('사용법: node scripts/apply-template.mjs <프로젝트 경로> [--with old,reference] [--dry-run]');
+  console.error('사용법: node scripts/apply-template.mjs <프로젝트 경로> [--with old,reference,security] [--only-with] [--dry-run]');
   process.exit(2);
 }
 if (!existsSync(target)) {
@@ -184,7 +197,8 @@ for (const { from, to, what } of FILES) {
 // `git add -A` 마다 그 앞까지 와서 막힌다. 값이 빈 예시(`.env.example` 등)는 커밋하라고 남긴다 —
 // 부정(`!`) 줄은 `.env.*` 뒤에 와야 먹는다(덧붙이는 순서가 이 배열 순서다).
 const SECRET_IGNORES = ['.env', '.env.*', '!.env.example', '!.env.sample', '!.env.template', '*.pem', '*.key', '*.p12', '*.pfx'];
-const ignores = ['.claude/settings.local.json', ...SECRET_IGNORES, ...withList.map((w) => OPTIONAL[w].ignore).filter(Boolean)];
+const ignores = [...(onlyWith ? [] : ['.claude/settings.local.json', ...SECRET_IGNORES]),   // --only-with 면 이식 때 이미 했다
+  ...withList.map((w) => OPTIONAL[w].ignore).filter(Boolean)];
 let appended = 0;
 if (ignores.length > 0) {
   const path = join(target, '.gitignore');
@@ -206,7 +220,8 @@ if (ignores.length > 0) {
 // 줄바꿈은 프로젝트의 결정이다. 이미 있으면 그 프로젝트가 정한 것이라 손대지 않고, 거부로도
 // 세지 않는다 — 거부는 적용을 멈추게 하는데, 남의 줄바꿈 규칙은 멈출 이유가 아니다.
 // 없으면 LF 로 고정한다(파일럿 결함 ⑧: autocrlf 경고가 커밋 출력의 절반을 덮었다).
-{
+// `--only-with` 면 건너뛴다 — 선택 항목만 놓는다고 했다.
+if (!onlyWith) {
   const dst = join(target, '.gitattributes');                                      // 이식본의 줄바꿈 규칙
   if (existsSync(dst)) {
     console.log('  둠    .gitattributes  ← 이미 있다 — 그 프로젝트의 줄바꿈 규칙이다');
