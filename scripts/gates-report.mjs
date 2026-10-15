@@ -32,7 +32,7 @@ import { UNFILLED } from '../core/commit.mjs';
 import { parseFeatures } from '../core/done.mjs';
 import { summarize } from '../core/blocklog.mjs';
 import { listSessions, analyzeFile } from '../core/tokens.mjs';
-import { deadSpecLinks } from '../core/specs.mjs';
+import { deadSpecLinks, deadPlanLinks } from '../core/specs.mjs';
 import { unlistedRules } from '../core/rules-listed.mjs';
 import { readOff, offPath } from '../core/off.mjs';
 import { loadGates } from '../core/gates.mjs';
@@ -636,6 +636,11 @@ const iteration = readIteration(target);
   if (s.verdict === 'pass' && s.dead.length > 0) {
     console.log(`\n상세(수용 기준) — PRD 가 가리키는 상세가 없다 (알림만 — 막지 않는다)`);
     for (const d of s.dead) console.log(`  · ${d}`);                               // 어느 링크인가
+  }
+  const p = deadPlanLinks(target);                                                 // 끊긴 계획 링크(F14 · D44)
+  if (p.verdict === 'pass' && p.dead.length > 0) {
+    console.log(`\n실행 계획 — STATUS 가 가리키는 계획이 없다 (알림만 — 막지 않는다)`);
+    for (const d of p.dead) console.log(`  · ${d}`);                               // 어느 링크인가
   }
 }
 

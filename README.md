@@ -165,7 +165,7 @@ node scripts/done.mjs --green    # 마지막 복구점과 되돌리는 명령을
 | `next.mjs` | 지금 할 활동을 사실에서 계산해 보여 준다 ○ |
 | `verify.mjs` | 변조 회귀. 전체가 통과하면 각 기능의 판정 기록을 남긴다 |
 | `done.mjs` | 기능의 판정 명령을 돌리고 기록한다. 통과하면 복구점을 옮긴다 |
-| `gates-report.mjs` | 게이트가 걸려 있는지, 차단·토큰·반복 지표, PRD 가 가리키는 `docs/specs/` 상세가 없으면 그 링크, `AGENTS.md` 표에 없는 조건부 규칙을 보여 준다 ○ |
+| `gates-report.mjs` | 게이트가 걸려 있는지, 차단·토큰·반복 지표, PRD 가 가리키는 `docs/specs/` 상세나 STATUS 가 가리키는 `docs/plans/` 계획이 없으면 그 링크, `AGENTS.md` 표에 없는 조건부 규칙을 보여 준다 ○ |
 | `budget.mjs` | 항상 읽는 문서가 3KB 한도 안인지 잰다 |
 | `apply-template.mjs` | 템플릿 문서를 프로젝트에 놓고, **그 경로를 이식 목록에 올린다**(`--dry-run` 이면 안 올린다). `--with security` 는 사람이 보안 정책을 쓴다고 할 때만 보안 조건부 규칙을 놓는다. `--only-with` 는 이미 이식된 곳에 그 항목만 놓는다 |
 | `prepush.mjs` | 처음 올리기 전 기록 전체의 비밀값과 `.gitignore` 를 본다. 푸시는 하지 않는다 ○ |

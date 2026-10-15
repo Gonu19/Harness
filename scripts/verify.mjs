@@ -2182,6 +2182,68 @@ function verifySecurityRule() {
 }
 
 // ---------------------------------------------------------------------------
+// F14 — 실행 계획 자리(D44). 세션을 넘는 작업의 계획은 `docs/plans/<주제>.md` 에 두고 STATUS 「이번 반복」 목표가
+// 링크로 가리킨다 — 새 세션이 STATUS 에서 바로 계획으로 간다. 폴더는 첫 계획을 쓸 때 만든다. 끊긴 계획 링크는
+// gates-report 가 알리기만 한다(D40). 목표 줄에 링크가 들어가도 `next` 가 반복을 그대로 읽어야 한다.
+// ---------------------------------------------------------------------------
+async function verifyPlans() {
+  const P = 'plans';
+  const { deadPlanLinks } = await import(pathToFileURL(join(REPO, 'core', 'specs.mjs')).href);
+  const { readIteration } = await import(pathToFileURL(join(REPO, 'core', 'cycle.mjs')).href);
+  const status = (goal) => `# 상태\n\n## 이번 반복\n\n- 시작: 2026-10-01\n- 목표: ${goal}\n- 기능: F1\n\n## 도는 것\n\n[밖](docs/다른.md)\n`;
+  const root = mkdtempSync(join(tmpdir(), 'harness-plans-'));
+  try {
+    // 1. 목표 줄의 링크 — 반복은 그대로 읽힌다.
+    writeFileSync(join(root, 'STATUS.md'), status('결제가 된다 — [계획](docs/plans/결제.md)'));
+    const it = readIteration(root);
+    record(P, '목표 줄에 계획 링크가 있어도 반복(시작·기능)을 그대로 읽는다', 'pass',
+      it.start === '2026-10-01' && Array.isArray(it.scope) && it.scope.join() === 'F1' && /결제가 된다/.test(it.goal ?? ''), JSON.stringify(it));
+
+    // 2. 끊긴 계획 링크 — docs/plans/ 만 본다.
+    const dead = deadPlanLinks(root);
+    record(P, '없는 계획을 가리키면 → 그 링크를 짚는다', 'block', dead.verdict === 'pass' && dead.dead.length === 1 && dead.dead[0] === 'docs/plans/결제.md', JSON.stringify(dead));
+    mkdirSync(join(root, 'docs', 'plans'), { recursive: true });
+    writeFileSync(join(root, 'docs', 'plans', '결제.md'), '# 계획\n');
+    const alive = deadPlanLinks(root);
+    record(P, '계획이 있으면 → 끊긴 것 없음 (plans 밖 링크는 이 소관이 아니다)', 'pass', alive.verdict === 'pass' && alive.dead.length === 0, JSON.stringify(alive));
+    record(P, 'STATUS 를 못 읽으면 → 판정 불가', 'block', deadPlanLinks(join(root, '없다')).verdict === 'cannot', '');
+
+    // 3. gates-report — 알리기만.
+    spawnSync('git', ['init', '-q', root], { encoding: 'utf8', windowsHide: true });
+    const home = fakeHome(true);
+    const gr = join(REPO, 'scripts', 'gates-report.mjs');
+    const ok = runScript(gr, [root], { env: home.env });
+    rmSync(join(root, 'docs', 'plans', '결제.md'));
+    const cut = runScript(gr, [root], { env: home.env });
+    // 목표 줄이 「이번 반복」 지표에 그대로 찍히므로 링크 글자만으로는 알림인지 모른다 — 알림 제목과 함께 본다.
+    record(P, 'gates-report 가 끊긴 계획 링크를 알린다', 'block',
+      /STATUS 가 가리키는 계획이 없다[^\n]*\n\s+· docs\/plans\/결제\.md/.test(cut.out), cut.out.slice(-500));
+    record(P, '계획이 있으면 gates-report 가 알리지 않는다', 'pass', !ok.out.includes('STATUS 가 가리키는 계획이 없다'), ok.out.slice(-300));
+    record(P, '끊겨도 gates-report 의 종료 코드는 그대로다 — 막지 않는다', 'pass', ok.code === cut.code, `${ok.code}/${cut.code}`);
+    rmSync(home.home, { recursive: true, force: true });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+
+  // 4. 이식 — 빈 폴더 없음 · 템플릿 주석의 예시는 거짓 알림이 아니다 · 규칙과 README 가 자리를 말한다.
+  const target = mkdtempSync(join(tmpdir(), 'harness-plans-apply-'));
+  try {
+    runScript(join(REPO, 'scripts', 'apply-template.mjs'), [target]);
+    record(P, '이식은 docs/plans/ 를 미리 만들지 않는다', 'block', !existsSync(join(target, 'docs', 'plans')), '');
+    const fresh = deadPlanLinks(target);
+    record(P, '이식 직후 STATUS 의 예시 링크(주석 안)는 끊긴 것으로 세지 않는다', 'pass', fresh.verdict === 'pass' && fresh.dead.length === 0, JSON.stringify(fresh));
+  } finally {
+    rmSync(target, { recursive: true, force: true });
+  }
+  const tplStatus = readFileSync(join(REPO, 'template', 'STATUS.md.tpl'), 'utf8');
+  const tplCycle = readFileSync(join(REPO, 'template', '.claude', 'rules', 'cycle.md.tpl'), 'utf8');
+  const tplDec = readFileSync(join(REPO, 'template', '.claude', 'rules', 'decisions.md.tpl'), 'utf8');
+  record(P, 'STATUS 템플릿 · 순환 규칙 · 구역 표가 docs/plans/ 와 「첫 계획을 쓸 때」 를 말한다', 'pass',
+    tplStatus.includes('docs/plans/') && tplCycle.includes('docs/plans/') && tplDec.includes('docs/plans/') && tplDec.includes('첫 계획'), '');
+  record(P, 'README 「하는 일」 에 끊긴 계획 링크 알림이 있다(D39)', 'pass', readFileSync(join(REPO, 'README.md'), 'utf8').includes('docs/plans/'), '');
+}
+
+// ---------------------------------------------------------------------------
 // 검사 8 — `--only` 자체. 기능의 완료 판정이 이 플래그로 돈다(D8).
 //
 // 오타 난 이름이 "0건 실행 · 전부 통과" 로 나가면, 완료 판정이 **아무것도
@@ -2986,6 +3048,7 @@ const SUITES = [
   ['services', () => verifyServices()],
   ['specs', () => verifySpecs()],
   ['security-rule', () => verifySecurityRule()],
+  ['plans', () => verifyPlans()],
 ];
 const onlyIndex = process.argv.indexOf('--only');
 const ONLY = onlyIndex >= 0
