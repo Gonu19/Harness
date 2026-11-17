@@ -21,7 +21,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { skip, block, cannot } from './verdict.mjs';
-import { indexSize } from './git.mjs';
+import { indexSize, isIgnored } from './git.mjs';
 import { isSourcePath, isTestPath, DEFAULT_SOURCE, DEFAULT_TEST } from './gates.mjs';
 
 /** 커밋 메시지에 있어야 하는 열쇠말. */
@@ -157,7 +157,12 @@ export function checkCommit({ root, message, changed, extraKeys = [],
   // 테스트는 구현 경로 **밖**에 있을 수 있다(`tests/`) — 그래서 따로 센다.
   const touchesMain = changed.some((f) => isSourcePath(f, paths) && !isTestPath(f, paths));
   const touchesTest = changed.some((f) => isTestPath(f, paths));
-  const statusPath = ['STATUS.md', 'docs/STATUS.md'].find((p) => existsSync(join(root, p)));
+  // 상태 문서는 **커밋될 수 있는 것**만 센다. git 이 무시하는 파일(`.gitignore`·`.git/info/exclude`)은
+  // 그 저장소에서 개인 메모다 — 커밋에 넣을 길이 없으니 동반을 요구하면 통과 조건이 없는 거짓 차단이다
+  // (실측: Mindly 백엔드가 STATUS.md 를 PC 전용으로 돌린 뒤 모든 구현 커밋이 막혔다, 2026-11-18).
+  const statusPath = ['STATUS.md', 'docs/STATUS.md']
+    .filter((p) => existsSync(join(root, p)))           // 파일이 있는 것만
+    .find((p) => !isIgnored(root, p));                    // 그중 git 이 무시하지 않는 첫 번째
 
   // 막는다: 예외가 거의 없고, 고치는 비용이 한 줄이며, 이미 관측된 결함이다
   // (코드만 바뀌고 상태 문서가 낡는 것 — 커밋 20건 중 4건에서 실제로 일어났다).

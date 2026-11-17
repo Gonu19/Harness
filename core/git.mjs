@@ -73,6 +73,18 @@ export function gitNameStatus(root, args) {
   return { ...r, entries };
 }
 
+/**
+ * git 이 이 경로를 무시하는가(`.gitignore`·`.git/info/exclude`·전역 제외).
+ *
+ * `check-ignore` 는 무시면 0, 아니면 1, 오류면 128 을 낸다. `git()` 은 0 이 아니면 전부 `ok:false`
+ * 라 셋째를 둘째와 구별하지 못한다 — 그래서 **오류는 "무시 안 함" 쪽으로 접는다.** 그쪽이 요구를
+ * 남기는(= 막는) 방향이라, 판정 실패가 통과로 새지 않는다(제1원칙).
+ * 이미 추적 중인 파일은 무시 규칙에 걸려도 0 이 아니다(git 기본) — 커밋될 수 있으니 맞다.
+ */
+export function isIgnored(root, rel) {
+  return git(root, ['check-ignore', '-q', '--', rel]).ok;  // 0 = 무시됨, 그 밖은 무시 안 함으로 본다
+}
+
 /** 저장소 뿌리. 못 찾으면 null — 호출한 쪽이 판정 불가로 처리한다. */
 export function topLevel(cwd) {
   const r = git(cwd, ['rev-parse', '--show-toplevel']);

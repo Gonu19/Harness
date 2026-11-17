@@ -20,7 +20,7 @@
 | 게이트 | 도구 계층 | git 계층 |
 |---|---|---|
 | `guard-migrations` | Write/Edit/Bash/PowerShell | `pre-commit` |
-| `commit-checklist` | Bash·PowerShell 가로채기(heredoc 메시지 읽음) | `commit-msg` |
+| `commit-checklist` | Bash·PowerShell 가로채기(heredoc 메시지 읽음) · 무시된 STATUS 는 동반 안 함 | `commit-msg` |
 | `edit-check` | Java · TS `tsc` · Py `ast.parse`/mypy | 없다(느려서 값을 잃는다) |
 | `guard-script-writes` | python 파일 쓰기 차단(`D6`) | 없다(쓴 방법을 모른다) |
 | `stop-check` | 판정 기록 없으면 한 번 막음(`D11`) · 활동 묶음 전환 알림(`D32`) | 없다(턴을 모른다) |

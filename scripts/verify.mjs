@@ -3018,11 +3018,63 @@ function verifyNotice() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// 개인 메모 STATUS — git 이 무시하는 STATUS.md 는 동반을 요구하지 않는다.
+// 실측: Mindly 백엔드가 STATUS.md 를 `.git/info/exclude` 로 돌린 뒤 구현 커밋이 전부 막혔다.
+// 커밋에 넣을 수 없는 파일을 넣으라는 요구는 통과 조건이 없는 거짓 차단이다(제2원칙).
+// ---------------------------------------------------------------------------
+function verifyPrivateStatus() {
+  const V = 'private-status';
+  const root = mkdtempSync(join(tmpdir(), 'harness-privstatus-'));
+  const w = (rel, body) => { const p = join(root, rel); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, body); return p; };
+  const commit = (msg) => runHook(HOOK.commit, { tool_name: 'Bash', tool_input: { command: `git commit -m "${msg}"` }, cwd: root }, root);
+  const KEYS = '고침\n\n규모: 작다\n경로: 하나뿐';
+  const exclude = join(root, '.git', 'info', 'exclude');
+
+  try {
+    // STATUS.md 는 추적하지 않는 파일로 둔다 — 소스만 커밋된 저장소
+    spawnSync('git', ['init', '-q', root], { encoding: 'utf8', windowsHide: true });
+    for (const [k, v] of [['user.email', 'v@h.local'], ['user.name', 'v'], ['commit.gpgsign', 'false']]) git(root, ['config', k, v]);
+    w('src/main/java/A.java', 'class A {}\n');
+    git(root, ['add', '-A']);
+    git(root, ['commit', '-q', '-m', 'init']);
+    w('STATUS.md', '# 내 메모\n');
+
+    // 구현 변경을 스테이징한다 — 이게 있어야 동반 규칙이 켜진다
+    w('src/main/java/A.java', 'class A { int x; }\n');
+    git(root, ['add', 'src/main/java/A.java']);
+
+    // .git/info/exclude 로 무시 → 동반 요구 없음
+    writeFileSync(exclude, 'STATUS.md\n');
+    expect(V, '.git/info/exclude 로 무시된 STATUS.md → 동반 요구 없음(통과)', 'pass', 0, commit(KEYS));
+
+    // 짝: 무시 규칙을 빼면 같은 파일이 다시 동반 대상이다. 이게 없으면 "STATUS 검사가 꺼진 것" 과 구별되지 않는다
+    writeFileSync(exclude, '');
+    expect(V, '무시 규칙을 빼면 → 같은 STATUS.md 동반 요구(차단)', 'block', 2, commit(KEYS), 'STATUS.md');
+
+    // .gitignore 로 무시해도 같다
+    w('.gitignore', 'STATUS.md\n');
+    expect(V, '.gitignore 로 무시된 STATUS.md → 동반 요구 없음(통과)', 'pass', 0, commit(KEYS));
+
+    // 이미 추적 중인 STATUS.md 는 무시 규칙에 걸려도 커밋될 수 있으니 계속 요구한다
+    rmSync(join(root, '.gitignore'), { force: true });
+    git(root, ['reset', '-q']);
+    git(root, ['add', 'STATUS.md']);
+    git(root, ['commit', '-q', '-m', 'status 추적 시작']);
+    writeFileSync(exclude, 'STATUS.md\n');
+    git(root, ['add', 'src/main/java/A.java']);
+    expect(V, '추적 중인 STATUS.md 는 무시 규칙이 있어도 → 동반 요구(차단)', 'block', 2, commit(KEYS), 'STATUS.md');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
 const SUITES = [
   ['guard-migrations', () => verifyMigrations(fx)],
   ['commit-checklist', () => verifyCommit(fx)],
   ['shells', () => verifyShells(fx)],
   ['paths', () => verifyPaths()],
+  ['private-status', () => verifyPrivateStatus()],
   ['secrets', () => verifySecrets()],
   ['git-command', () => verifyGitCommand()],
   ['script-writes', () => verifyScriptWrites()],
