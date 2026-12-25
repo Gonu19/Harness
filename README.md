@@ -1,0 +1,61 @@
+# 하네스
+
+AI와 함께 개발할 때 지금 무엇을 하는지, 무엇을 했는지, 왜 그렇게 정했는지를 개발자가 파일만 읽고 알 수 있게 한다. Claude Code에서 쓴다.
+
+규칙은 이 저장소에 한 벌만 둔다. 다른 프로젝트는 스킬로 함께 쓰기에, 여기를 고치면 모든 프로젝트에 적용된다.
+
+## PC마다 한 번
+
+저장소를 원하는 곳에 받고, 연결을 두 개 만든다. `.harness`는 PC마다 받은 위치가 달라도 같은 경로로 부르기 위한 것이고, `skills/harness`는 Claude Code가 스킬을 찾는 자리이다.
+
+Windows PowerShell
+
+```powershell
+git clone https://github.com/Gonu19/Harness.git C:\Inbox\project\Harness
+New-Item -ItemType Junction -Path "$HOME\.harness" -Target C:\Inbox\project\Harness
+New-Item -ItemType Junction -Path "$HOME\.claude\skills\harness" -Target C:\Inbox\project\Harness\skill
+```
+
+macOS (아직 시험하지 않았다)
+
+```sh
+git clone https://github.com/Gonu19/Harness.git ~/project/Harness
+ln -s ~/project/Harness ~/.harness
+mkdir -p ~/.claude/skills
+ln -s ~/project/Harness/skill ~/.claude/skills/harness
+```
+
+그다음 전역 `~/.claude/CLAUDE.md`에 아래 한 줄을 넣는다. 개발자가 이해하기 어려워한 것에서 배운 "이해하기 쉽게 쓰는 법"이 모든 프로젝트에 적용된다.
+
+```
+@~/.harness/explain.md
+```
+
+Node.js가 필요하다.
+
+## 프로젝트마다 한 번
+
+프로젝트에서 AI에게 "하네스 붙여줘"라고 한다. 직접 하려면 프로젝트의 `CLAUDE.md`에 아래 한 줄을 넣는다.
+
+```
+파일을 고치거나 무언가를 정할 때는 harness 스킬을 쓴다.
+```
+
+스킬은 AI가 필요할 때 꺼내 읽는 규칙집이다. 이 줄이 없으면 꺼내는 것을 잊을 수 있다.
+
+## 남는 것
+
+| 위치 | 내용 |
+|---|---|
+| 프로젝트의 `decision/` | 무엇을 왜 정했는지 |
+| 프로젝트의 `log/` | 어떤 작업을 했고 토큰을 얼마나 썼는지 |
+| 이 저장소의 `understanding/` | 개발자가 이해하기 어려워한 것. 모든 프로젝트의 것을 모은다 |
+
+지금 하는 작업과 토큰은 프로젝트 폴더에서 명령으로 볼 수 있다. AI에게 물어도 된다.
+
+```
+node "$HOME/.harness/harness.mjs" status
+node "$HOME/.harness/harness.mjs" token
+```
+
+무엇을 만들려는 것인지는 [PRD.md](PRD.md)에 있다. `old/`는 예전 하네스이다.
