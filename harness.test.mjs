@@ -123,6 +123,7 @@ test('하네스 기록에 쓴 양을 따로 센다', () => {
     return p.log('001-화면.md');
   };
   assert.match(only('C:\\p\\decision\\001-a.md'), /하네스 기록에 약 50/);
+  assert.match(only('C:\\p\\reference\\001-a.md'), /하네스 기록에 약 50/);
   assert.match(only('C:\\p\\src\\catalog\\a.js'), /하네스 기록에 약 0/);
 });
 

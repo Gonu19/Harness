@@ -17,7 +17,7 @@ import { join, resolve } from 'node:path';
 const SESSIONS = process.env.HARNESS_SESSIONS ?? join(homedir(), '.claude', 'projects');   // 세션 기록이 있는 곳
 const QUIET_MS = 5 * 60_000;                                                               // 이만큼 조용하면 멈췄을 수도 있다고 말한다
 const DAY_MS = 24 * 60 * 60_000;                                                           // status는 하루 안에 움직인 세션만 본다
-const RECORD = /(?:^|[^\w])(?:decision|log|understanding)[\\/]+\d{3}-|PRD\.md|CLAUDE\.md/;   // 하네스 기록의 경로인가
+const RECORD = /(?:^|[^\w])(?:decision|log|reference|understanding)[\\/]+\d{3}-|PRD\.md|CLAUDE\.md/;   // 하네스 기록의 경로인가
 
 const stop = (message) => { console.error(message); process.exit(1); };
 
