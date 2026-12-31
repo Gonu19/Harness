@@ -38,7 +38,7 @@ function project({ lines = [], agents = [], logs = {}, quiet = 0 }) {
   });
   for (const [name, text] of Object.entries(logs)) writeFileSync(join(root, 'log', name), text);
   const run = (args, env = {}) => spawnSync(process.execPath, [HARNESS, ...args], {
-    cwd: root, encoding: 'utf8', env: { ...process.env, HARNESS_SESSIONS: sessions, CLAUDE_CODE_SESSION_ID: 's1', ...env },
+    cwd: root, encoding: 'utf8', env: { ...process.env, HARNESS_SESSIONS: sessions, HARNESS_CODEX_SESSIONS: join(box, 'codex-sessions'), CLAUDE_CODE_SESSION_ID: 's1', CODEX_THREAD_ID: '', CODEX_SESSION_ID: '', ...env },
   });
   return { run, log: (name) => readFileSync(join(root, 'log', name), 'utf8') };
 }

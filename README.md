@@ -1,12 +1,12 @@
 # 하네스
 
-AI와 함께 개발할 때 지금 무엇을 하는지, 무엇을 했는지, 왜 그렇게 정했는지를 개발자가 파일만 읽고 알 수 있게 한다. Claude Code에서 쓴다.
+AI와 함께 개발할 때 지금 무엇을 하는지, 무엇을 했는지, 왜 그렇게 정했는지를 개발자가 파일만 읽고 알 수 있게 한다. Claude Code와 Codex에서 쓴다.
 
 규칙은 이 저장소에 한 벌만 둔다. 다른 프로젝트는 스킬로 함께 쓰기에, 여기를 고치면 모든 프로젝트에 적용된다.
 
 ## PC마다 한 번
 
-저장소를 원하는 곳에 받고, 연결을 두 개 만든다. `.harness`는 PC마다 받은 위치가 달라도 같은 경로로 부르기 위한 것이고, `skills/harness`는 Claude Code가 스킬을 찾는 자리이다.
+저장소를 원하는 곳에 받고, 연결을 두 개 만든다. `.harness`는 PC마다 받은 위치가 달라도 같은 경로로 부르기 위한 것이고, `skills/harness`는 각 도구가 스킬을 찾는 자리이다.
 
 Windows PowerShell
 
@@ -31,7 +31,7 @@ ln -s ~/project/Harness/skill ~/.claude/skills/harness
 @~/.harness/explain.md
 ```
 
-Node.js가 필요하다.
+Node.js가 필요하다. Codex에서는 `~/.agents/skills/harness`를 같은 `skill` 디렉터리에 연결하고, 하네스 프로젝트의 `AGENTS.md`에 아래 프로젝트 규칙을 넣는다.
 
 ## 프로젝트마다 한 번
 

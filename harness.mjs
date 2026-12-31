@@ -13,6 +13,7 @@ import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from '
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { codexSession, codexSessions, codexTokens } from './codex-sessions.mjs';
 
 const SESSIONS = process.env.HARNESS_SESSIONS ?? join(homedir(), '.claude', 'projects');   // 세션 기록이 있는 곳
 const QUIET_MS = 5 * 60_000;                                                               // 이만큼 조용하면 멈췄을 수도 있다고 말한다
@@ -148,6 +149,21 @@ function status(root) {
       if (agents.length === 0) console.log('  에이전트  없음');
     }
   }
+  for (const session of codexSessions(folders(root), Date.now() - DAY_MS)) {
+    const turn = session.turns.at(-1);
+    if (!turn) continue;
+    shown += 1;
+    const quiet = Date.now() - session.movedAt;
+    const state = turn.state === '진행 중' && quiet > QUIET_MS
+      ? `${Math.floor(quiet / 60_000)}분째 조용함 (오래 걸리는 명령이거나, 허락을 기다리거나, 꺼졌을 수 있음)`
+      : turn.state;
+    console.log(`\n${session.cwd}  (Codex 세션 ${session.id.slice(0, 8)})`);
+    console.log(`  요청      ${oneLine(turn.prompt) || '글 없는 요청'}`);
+    console.log(`  상태      ${state === '끝남' ? '끝남, 사람의 다음 말을 기다림' : state}`);
+    if (state !== '끝남' && turn.step) console.log(`  하는 일   ${turn.step}`);
+    console.log(`  시각      ${clock(turn.at)} 시작, ${clock(session.movedAt)} 마지막 움직임`);
+    console.log('  에이전트  Codex 세션에서는 확인하지 않음');
+  }
   if (shown === 0) stop(`하루 안에 움직인 세션을 찾지 못했다: ${root}`);
 
   const open = readLogs(root).filter((l) => l.state.includes('진행 중'));
@@ -207,14 +223,23 @@ function tokensOf(root, turns, cache) {
     const [session, id] = key.split('/');
     if (!cache.has(session)) {
       const dir = folders(root).map(sessionDir).find((d) => existsSync(join(d, `${session}.jsonl`)));
-      cache.set(session, dir && { turns: readTurns(join(dir, `${session}.jsonl`)), agents: readAgents(dir, session) });
+      cache.set(session, dir
+        ? { turns: readTurns(join(dir, `${session}.jsonl`)), agents: readAgents(dir, session) }
+        : { codex: codexSession(folders(root), session) });
     }
     const record = cache.get(session);
-    const turn = record?.turns.find((t) => t.id === id);
+    if (record?.codex) {
+      const part = codexTokens(record.codex.turns.find((turn) => turn.id === id));
+      if (!part) return null;
+      for (const k of ['fresh', 'again', 'wrote']) total[k] += part[k];
+      total.record = null;
+      continue;
+    }
+    const turn = record?.turns?.find((t) => t.id === id);
     if (!turn) return null;
     for (const lines of [turn.lines, ...record.agents.filter((a) => a.turn === id).map((a) => a.lines)]) {
       const part = countTokens(lines);
-      for (const k in total) total[k] += part[k];
+      for (const k in total) if (total[k] !== null) total[k] += part[k];
     }
   }
   return total;
@@ -225,7 +250,7 @@ const short = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${(n 
 /** 로그의 "토큰" 칸을 고친다. 다른 칸은 건드리지 않는다. */
 function saveTokens(log, turns, sum) {
   const body = `## 토큰\n\n새로 읽음 ${short(sum.fresh)}, 다시 읽음 ${short(sum.again)}, 씀 ${short(sum.wrote)} (턴 ${turns.length}개)\n\n`
-    + `쓴 것 중 하네스 기록에 약 ${short(sum.record)}\n\n<!-- 턴: ${turns.join(' ')} -->\n`;
+    + `${sum.record === null ? '쓴 것 중 하네스 기록에 쓴 양은 확인할 수 없음' : `쓴 것 중 하네스 기록에 약 ${short(sum.record)}`}\n\n<!-- 턴: ${turns.join(' ')} -->\n`;
   const at = log.text.search(/^## 토큰$/m);
   const next = at < 0 ? -1 : log.text.slice(at + 1).search(/^## /m);                      // 토큰 뒤에 다른 칸이 있으면 남긴다
   const text = at < 0
@@ -242,10 +267,13 @@ function token(root, number) {
   if (number !== undefined) {
     const log = logs.find((l) => l.number === number);
     if (!log) stop(`로그 ${number}을 찾지 못했다. 세 자리 번호로 적는다.`);
-    const session = process.env.CLAUDE_CODE_SESSION_ID;
-    if (!session) stop('지금 세션을 알 수 없다. 번호를 주는 것은 Claude Code 안에서만 된다.');
+    const claudeSession = process.env.CLAUDE_CODE_SESSION_ID;
+    const session = claudeSession || process.env.CODEX_THREAD_ID || process.env.CODEX_SESSION_ID;
+    if (!session) stop('지금 세션을 알 수 없다. 번호를 주는 것은 Claude Code 또는 Codex 안에서만 된다.');
     const dir = folders(root).map(sessionDir).find((d) => existsSync(join(d, `${session}.jsonl`)));
-    const turn = dir && readTurns(join(dir, `${session}.jsonl`)).pop();
+    const turn = claudeSession
+      ? dir && readTurns(join(dir, `${session}.jsonl`)).pop()
+      : codexSession(folders(root), session)?.turns.at(-1);
     if (!turn) stop('지금 턴을 세션 기록에서 찾지 못했다.');
     const key = `${session}/${turn.id}`;
     if (!log.turns.includes(key)) log.turns.push(key);
@@ -259,7 +287,7 @@ function token(root, number) {
     const sum = log.turns.length ? tokensOf(root, log.turns, cache) : null;
     if (sum) saveTokens(log, log.turns, sum);
     if (log.turns.length && !sum) lost += 1;
-    const cells = sum ? [sum.fresh, sum.again, sum.wrote, sum.record].map(short) : ['?', '?', '?', '?'];
+    const cells = sum ? [sum.fresh, sum.again, sum.wrote, sum.record].map((value) => value === null ? '?' : short(value)) : ['?', '?', '?', '?'];
     rows.push([log.number, ...cells, log.state, log.title]);
     if (!sum) rows.at(-1)[6] += log.saved ? ` (전에 적은 값: ${log.saved})` : ' (어느 턴인지 적히지 않음)';
   }
