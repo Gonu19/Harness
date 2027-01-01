@@ -49,7 +49,7 @@ Node.js가 필요하다. Codex에서는 `~/.agents/skills/harness`를 같은 `sk
 
 ## 여러 도구가 함께 쓸 때
 
-Claude, Codex, Antigravity가 같은 프로젝트를 고칠 때 로그에 담당 도구와 고치는 파일을 적는다. 번갈아 작업하면 로그의 `재개` 절로 이어 가고, 동시에 작업하면 git worktree로 폴더를 나눈다. 자세한 규칙은 `skill/SKILL.md`에 있다.
+Claude, Codex, Antigravity가 함께 하는 작업은 오르카로만 진행한다. 로그에 담당 도구와 고치는 파일을 적는다. 번갈아 작업하면 로그의 `재개` 절로 이어 가고, 동시에 작업하면 오르카의 git worktree로 폴더를 나눈다. 자세한 규칙은 `skill/SKILL.md`에 있다.
 
 ## 남는 것
 
