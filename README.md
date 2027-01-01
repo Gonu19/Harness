@@ -2,6 +2,8 @@
 
 AI와 함께 개발할 때 지금 무엇을 하는지, 무엇을 했는지, 왜 그렇게 정했는지를 개발자가 파일만 읽고 알 수 있게 한다. Claude Code와 Codex에서 쓴다.
 
+일반 작업은 짧은 `skill/SKILL.md`부터 읽으며 상세 규칙은 `skill/references/workflow.md`에 있다. Codex에서는 스킬을 전역에 등록하되 하네스를 쓰는 프로젝트에서 필요한 규칙을 불러온다.
+
 규칙은 이 저장소에 한 벌만 둔다. 다른 프로젝트는 스킬로 함께 쓰기에, 여기를 고치면 모든 프로젝트에 적용된다.
 
 ## PC마다 한 번
@@ -62,6 +64,10 @@ Node.js가 필요하다. Codex에서는 `~/.agents/skills/harness`를 같은 `sk
 ```
 node "$HOME/.harness/harness.mjs" status
 node "$HOME/.harness/harness.mjs" token
+node "$HOME/.harness/harness.mjs" usage
+node "$HOME/.harness/harness.mjs" usage --watch
 ```
+
+`usage`는 Codex 세션 전체의 새 입력·캐시 입력·출력과 모델 응답 수를 실제 기록에서 읽는다. `--watch`는 10초마다 로컬 기록을 확인하고 값이 바뀔 때만 출력한다. 모델을 호출하지 않으며 Ctrl+C로 멈춘다. 구독 잔여 한도는 Codex의 사용량 화면에서 별도로 확인한다.
 
 무엇을 만들려는 것인지는 [PRD.md](PRD.md)에 있다. `old/`는 예전 하네스이다.

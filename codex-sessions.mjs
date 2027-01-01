@@ -25,8 +25,10 @@ function userPrompt(text) {
 }
 
 function readRecord(path) {
-  const record = { id: null, cwd: null, movedAt: statSync(path).mtimeMs, turns: [] };
+  const record = { id: null, cwd: null, movedAt: statSync(path).mtimeMs, turns: [], threadUsage: null };
   const turns = new Map();
+  const responses = new Set();
+  let unidentifiedResponses = 0;
   let current = null;
   let pending = '';
   const turnFor = (id, timestamp) => {
@@ -62,9 +64,11 @@ function readRecord(path) {
     } else if (type === 'event_msg' && ['turn_aborted', 'task_aborted'].includes(p.type)) {
       const turn = turnFor(p.turn_id, timestamp) ?? current;
       if (turn) turn.state = '사람이 멈춤';
-    } else if (type === 'token_usage_record' && p.turn_id && p.turn_token_usage) {
-      const turn = turnFor(p.turn_id, timestamp);
-      turn.usage = p.turn_token_usage;
+    } else if (type === 'token_usage_record') {
+      if (p.thread_token_usage) record.threadUsage = p.thread_token_usage;
+      if (p.response_id) responses.add(p.response_id);
+      else unidentifiedResponses += 1;
+      if (p.turn_id && p.turn_token_usage) turnFor(p.turn_id, timestamp).usage = p.turn_token_usage;
     } else if (type === 'response_item' && p.type === 'function_call' && p.name?.endsWith('update_plan') && current) {
       try {
         const plan = JSON.parse(p.arguments).plan;
@@ -73,6 +77,8 @@ function readRecord(path) {
     }
   }
   record.turns = [...turns.values()];
+  record.responseCount = responses.size;
+  record.unidentifiedResponses = unidentifiedResponses;
   return record.id && record.cwd ? record : null;
 }
 

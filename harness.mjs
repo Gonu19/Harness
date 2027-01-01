@@ -13,6 +13,7 @@ import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from '
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { codexSession, codexSessions, codexTokens } from './codex-sessions.mjs';
 
 const SESSIONS = process.env.HARNESS_SESSIONS ?? join(homedir(), '.claude', 'projects');   // 세션 기록이 있는 곳
@@ -299,10 +300,52 @@ function token(root, number) {
   if (lost) console.log(`\n세션 기록이 지워져 다시 세지 못한 로그가 ${lost}개 있다. 로그에 적어 둔 값은 그대로 두었다.`);
 }
 
+// ---------------------------------------------------------------- Codex 세션 전체 토큰
+
+async function usage(root, args) {
+  const watch = args.includes('--watch');
+  const ids = args.filter((arg) => arg !== '--watch');
+  if (ids.length > 1 || ids.some((arg) => arg.startsWith('-'))) stop('쓰는 법: node harness.mjs usage [세션 ID] [--watch]');
+  const paths = folders(root);
+  const id = ids[0] || process.env.CODEX_THREAD_ID || process.env.CODEX_SESSION_ID;
+  const session = id ? codexSession(paths, id) : codexSessions(paths, Date.now() - DAY_MS).find((record) => record.threadUsage);
+  if (!session) stop('현재 프로젝트의 Codex 세션을 찾지 못했다. 세션 ID를 지정한다.');
+  const number = new Intl.NumberFormat('ko-KR');
+  const fmt = (value) => number.format(value);
+  let previous = '';
+  do {
+    const current = codexSession(paths, session.id);
+    const u = current?.threadUsage;
+    if (!u) stop('세션의 누적 토큰 기록을 찾지 못했다.');
+    const values = [u.input_tokens, u.cached_input_tokens, u.output_tokens, u.total_tokens];
+    if (!values.every((v) => Number.isSafeInteger(v) && v >= 0) || u.cached_input_tokens > u.input_tokens) {
+      stop('세션 누적 토큰 기록의 형식을 확인할 수 없다.');
+    }
+    const signature = JSON.stringify([u, current.responseCount, current.unidentifiedResponses]);
+    if (signature !== previous) {
+      const fresh = u.input_tokens - u.cached_input_tokens;
+      const cachedPct = u.input_tokens ? (100 * u.cached_input_tokens / u.input_tokens).toFixed(2) : '0.00';
+      const highest = current.turns.filter((turn) => Number.isSafeInteger(turn.usage?.total_tokens))
+        .reduce((max, turn) => Math.max(max, turn.usage.total_tokens), 0);
+      const reasoning = Number.isSafeInteger(u.reasoning_output_tokens) && u.reasoning_output_tokens >= 0 && u.reasoning_output_tokens <= u.output_tokens;
+      console.log(`\n${clock(current.movedAt)} | Codex 세션 ${current.id}`);
+      console.log(`모델 응답 기록: ${fmt(current.responseCount)}개${current.unidentifiedResponses ? ` (식별자 없는 기록 ${fmt(current.unidentifiedResponses)}개 별도)` : ''}`);
+      console.log(`입력 전체: ${fmt(u.input_tokens)} | 캐시 입력: ${fmt(u.cached_input_tokens)} (${cachedPct}%) | 새 입력: ${fmt(fresh)}`);
+      console.log(`출력 전체: ${fmt(u.output_tokens)}${reasoning ? ` (추론 출력 ${fmt(u.reasoning_output_tokens)} 포함)` : ''}`);
+      console.log(`기록상 총 토큰: ${fmt(u.total_tokens)} | 새 입력+출력: ${fmt(fresh + u.output_tokens)}`);
+      if (highest) console.log(`가장 큰 턴: ${fmt(highest)} 토큰`);
+      console.log('토큰 기록이며 구독 한도 소비율이나 청구액과 동일하지 않다.');
+      previous = signature;
+    }
+    if (watch) await delay(10000);
+  } while (watch);
+}
+
 // ---------------------------------------------------------------- 실행
 
 const [command, argument, ...extra] = process.argv.slice(2);
 const root = process.cwd();
 if (command === 'status' && argument === undefined) status(root);
 else if (command === 'token' && extra.length === 0) token(root, argument);
-else stop('쓰는 법: node harness.mjs status | token | token 007');
+else if (command === 'usage') await usage(root, [argument, ...extra].filter(Boolean));
+else stop('쓰는 법: node harness.mjs status | token | token 007 | usage [세션 ID] [--watch]');
