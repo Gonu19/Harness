@@ -47,6 +47,10 @@ Node.js가 필요하다. Codex에서는 `~/.agents/skills/harness`를 같은 `sk
 
 스킬은 AI가 필요할 때 꺼내 읽는 규칙집이다. 이 줄이 없으면 꺼내는 것을 잊을 수 있다.
 
+## 여러 도구가 함께 쓸 때
+
+Claude, Codex, Antigravity가 같은 프로젝트를 고칠 때 로그에 담당 도구와 고치는 파일을 적는다. 번갈아 작업하면 로그의 `재개` 절로 이어 가고, 동시에 작업하면 git worktree로 폴더를 나눈다. 자세한 규칙은 `skill/SKILL.md`에 있다.
+
 ## 남는 것
 
 | 위치 | 내용 |
